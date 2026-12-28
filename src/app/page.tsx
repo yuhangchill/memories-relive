@@ -8,7 +8,6 @@ import { useStore } from '@/store'
 import { archiveURL, archiveView, connectsScans, views, type ArchiveView } from '@/lib/archive'
 import { useArchiveMotion } from '@/components/dom/useArchiveMotion'
 import { ArrowUpRight } from 'lucide-react'
-import { AccentControl } from '@/components/dom/AccentControl'
 import { ArchiveTabs } from '@/components/dom/ArchiveTabs'
 import { Gallery } from '@/components/dom/Gallery'
 import { MapboxMemoryMap } from '@/components/dom/MapboxMemoryMap'
@@ -72,7 +71,6 @@ function Archive() {
       <header className={styles.header}>
         <div className={styles.masthead}>
           <h1>memories relived</h1>
-          <AccentControl />
         </div>
         <ArchiveTabs active={active} onChange={changeTab} />
       </header>

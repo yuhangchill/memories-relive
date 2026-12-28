@@ -6,6 +6,19 @@ export function connectsScans(from: ArchiveView, to: ArchiveView) {
     return (from === 'garden' && to === 'grid') || (from === 'grid' && to === 'garden')
 }
 
+// Draw all four arcs in CSS pixels. The open edge joins the rail on the
+// half-pixel baseline, even for a tab whose width isn't an integer.
+export function tabContour(width: number, height: number) {
+    const r = Math.min(13, (height - 1) / 2, (width - 1) / 2)
+    if (r <= 0) return ''
+    const turn = (sweep: number, dy: number) => `a${r} ${r} 0 0 ${sweep} ${r} ${dy}`
+    return [
+        `M${0.5 - r} ${height - 0.5}`, turn(0, -r),
+        `V${r + 0.5}`, turn(1, -r), `H${width - 0.5 - r}`, turn(1, r),
+        `V${height - r - 0.5}`, turn(0, r),
+    ].join(' ')
+}
+
 // Travel toward the projected scan, with a soft limit so an orbit, zoom or
 // a long scroll can't send cards flying across the window.
 export function tileOffset(dx: number, dy: number, width: number) {

@@ -1,6 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveURL, archiveView, connectsScans, tabForKey, tileOffset, views } from '../src/lib/archive'
+import { archiveURL, archiveView, connectsScans, tabContour, tabForKey, tileOffset, views } from '../src/lib/archive'
+
+test('the rail meets four equal circular corners at both tab sizes', () => {
+    for (const [width, height] of [[112, 48], [89.5, 46], [74, 46]]) {
+        const path = tabContour(width, height)
+        assert.ok(path.startsWith(`M-12.5 ${height - 0.5} `))
+        assert.equal(path.match(/a13 13 /g)?.length, 4)
+        assert.ok(path.includes(`H${width - 13.5} `))
+        assert.ok(path.endsWith(`V${height - 13.5} a13 13 0 0 0 13 13`))
+    }
+    assert.equal(tabContour(0, 0), '')
+})
 
 test('the archive opens Grid by default, including after a stale link', () => {
     assert.equal(archiveView(null), 'grid')
