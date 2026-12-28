@@ -1,15 +1,16 @@
 'use client'
 
-import { useRef, useEffect, type RefObject } from 'react'
+import { Component, Suspense, useRef, useState, useEffect, useLayoutEffect, type ReactNode, type RefObject } from 'react'
 import * as THREE from 'three'
-import { Canvas, useThree, useLoader } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { EffectComposer, Vignette, ChromaticAberration, TiltShift, Bloom } from '@react-three/postprocessing'
 import { BlendFunction } from 'postprocessing'
-import { Suspense, Component, type ReactNode } from 'react'
-import { PLYLoader } from 'three-stdlib'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { scanBounds, tilt } from '@/lib/garden'
+import { tilt } from '@/lib/garden'
+import type { DetailScan } from '@/lib/detail-scan'
+import type { MemoryWithTraces } from '@/db'
+import { useDetailScan } from './useDetailScan'
 import { useStore } from '@/store'
 import { PointCloud } from './PointCloud'
 import { HighlightPointCloud } from './HighlightPointCloud'
@@ -42,22 +43,21 @@ function getHlUrl(baseUrl: string): string {
 }
 
 /** Frame each scan without moving its trace anchors. */
-function OrbitTargetSync({ url, controlsRef }: {
-    url: string
+function OrbitTargetSync({ bounds, controlsRef }: {
+    bounds: DetailScan['bounds']
     controlsRef: RefObject<OrbitControlsImpl | null>
 }) {
-    const geometry = useLoader(PLYLoader, url)
     const orbitTarget = useStore((s) => s.orbitTarget)
     const aspect = useThree(s => s.size.width / Math.max(1, s.size.height))
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const controls = controlsRef.current
         if (!controls) return
 
         if (orbitTarget === 'origin') {
             controls.target.set(0, 0, 0)
         } else {
-            const { center, extent } = scanBounds(geometry.getAttribute('position'))
+            const { center, extent } = bounds
             const axis = new THREE.Vector3(1, 0, 0)
             controls.target.set(...center).applyAxisAngle(axis, -tilt)
             const height = Math.max(extent[0] / Math.max(aspect, 0.1), extent[1])
@@ -66,14 +66,18 @@ function OrbitTargetSync({ url, controlsRef }: {
                 .applyAxisAngle(axis, -tilt).add(controls.target)
         }
         controls.update()
-    }, [geometry, orbitTarget, controlsRef, aspect])
+    }, [bounds, orbitTarget, controlsRef, aspect])
 
     return null
 }
 
-function SceneContent() {
-    const activeMemoryId = useStore(s => s.activeMemoryId)
-    const memories = useStore(s => s.memories)
+type SceneProps = { onReady?: () => void; onError?: () => void }
+type ModelProps = SceneProps & { memory: MemoryWithTraces; url: string; mask?: string }
+
+function SceneContent({ memory, url, scan, highlight, onReady }: ModelProps & {
+    scan: DetailScan
+    highlight?: DetailScan | null
+}) {
     const postFxEnabled = useStore((s) => s.postFxEnabled)
     const floatTargets = useThree(s => s.gl.extensions.has('EXT_color_buffer_float') ||
         s.gl.extensions.has('EXT_color_buffer_half_float'))
@@ -83,30 +87,23 @@ function SceneContent() {
     const chromaticIntensity = useStore((s) => s.chromaticIntensity)
     const edgeBlurEnabled = useStore((s) => s.edgeBlurEnabled)
     const edgeBlurIntensity = useStore((s) => s.edgeBlurIntensity)
-    const activeMemory = memories.find((m) => m.id === activeMemoryId)
     const controlsRef = useRef<OrbitControlsImpl | null>(null)
-
-    const modelUrl = activeMemory?.model_web_url || activeMemory?.model_url || activeMemory?.model_full_url || activeMemory?.model_garden_url || null
-    if (!activeMemory || !modelUrl) return null
-
-    const hlUrl = getHlUrl(modelUrl)
-    const hasBackendWebSample = modelUrl === activeMemory.model_web_url || modelUrl === activeMemory.model_garden_url
-    const shouldLoadHighlight = Boolean(activeMemory.traces?.length)
+    const hasBackendWebSample = url === memory.model_web_url || url === memory.model_garden_url
 
     return (
         <>
             <OrbitControls ref={controlsRef} makeDefault enableDamping dampingFactor={0.05} />
-            <PointCloud url={modelUrl} opacity={1} disableClientSampling={hasBackendWebSample} />
-            <OrbitTargetSync url={modelUrl} controlsRef={controlsRef} />
-            {shouldLoadHighlight && (
+            <PointCloud scan={scan} onReady={onReady} disableClientSampling={hasBackendWebSample} />
+            <OrbitTargetSync bounds={scan.bounds} controlsRef={controlsRef} />
+            {highlight && (
                 <R3FErrorBoundary>
-                    <HighlightPointCloud url={hlUrl} />
+                    <HighlightPointCloud scan={highlight} />
                 </R3FErrorBoundary>
             )}
-            {activeMemory.traces?.map((t, i) => (
+            {memory.traces?.map((t, i) => (
                 <InfoTile
-                    key={`${activeMemory.id}-tile-${i}`}
-                    id={`${activeMemory.id}-tile-${i}`}
+                    key={`${memory.id}-tile-${i}`}
+                    id={`${memory.id}-tile-${i}`}
                     position={t.position}
                     label={t.label}
                     description={t.description}
@@ -151,10 +148,38 @@ function SceneContent() {
     )
 }
 
-export default function Scene() {
+function ScanFailure({ onError }: SceneProps) {
+    useEffect(() => { onError?.() }, [onError])
+    return onError ? null : <p role="status">This scan is unavailable.</p>
+}
+
+function Model(props: ModelProps) {
+    const scan = useDetailScan(props.url)
+    const highlight = useDetailScan(props.mask)
+    const canvas = useRef<HTMLCanvasElement>(null)
+    const [failed, setFailed] = useState(false)
+
+    // A mobile GPU can reject another context while the archive is mounted.
+    // Renderer creation is asynchronous, outside the React error boundary.
+    useLayoutEffect(() => {
+        const el = canvas.current
+        if (!el) return
+        const lose = () => setFailed(true)
+        el.addEventListener('webglcontextcreationerror', lose)
+        el.addEventListener('webglcontextlost', lose)
+        return () => {
+            el.removeEventListener('webglcontextcreationerror', lose)
+            el.removeEventListener('webglcontextlost', lose)
+        }
+    }, [])
+
+    if (scan === null || failed) return <ScanFailure onError={props.onError} />
+
     return (
         <Canvas
+            ref={canvas}
             flat
+            frameloop={scan ? 'always' : 'demand'}
             camera={{ position: [0, 0, 15], fov: 50, near: 0.1, far: 1000 }}
             style={{ background: '#0a0a0a' }}
             dpr={[1, 2]}
@@ -162,10 +187,22 @@ export default function Scene() {
         >
             <color attach="background" args={['#0a0a0a']} />
             <Suspense fallback={null}>
-                <R3FErrorBoundary>
-                    <SceneContent />
-                </R3FErrorBoundary>
+                {scan && <SceneContent {...props} scan={scan} highlight={highlight} />}
             </Suspense>
         </Canvas>
+    )
+}
+
+export default function Scene(props: SceneProps) {
+    const memory = useStore(s => s.memories.find(m => m.id === s.activeMemoryId))
+    if (!memory) return null
+    const url = memory.model_web_url || memory.model_url || memory.model_full_url || memory.model_garden_url
+    if (!url) return <ScanFailure onError={props.onError} />
+    const mask = memory.traces?.length ? getHlUrl(url) : undefined
+
+    return (
+        <R3FErrorBoundary key={memory.id + ':' + url + ':' + mask} fallback={<ScanFailure onError={props.onError} />}>
+            <Model {...props} url={url} memory={memory} mask={mask} />
+        </R3FErrorBoundary>
     )
 }

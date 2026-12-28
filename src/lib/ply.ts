@@ -49,11 +49,12 @@ function getBinaryVertexLayout(header: string) {
     }
 
     const vertexCount = Number(lines[vertexElementIndex].split(/\s+/)[2])
-    if (!Number.isFinite(vertexCount) || vertexCount < 0) {
+    if (!Number.isSafeInteger(vertexCount) || vertexCount < 0) {
         throw new Error('Invalid PLY: invalid vertex count')
     }
 
     let vertexRecordSize = 0
+    const properties = new Map<string, { type: string; offset: number }>()
     for (let i = vertexElementIndex + 1; i < lines.length; i++) {
         const line = lines[i]
         if (line.startsWith('element ')) break
@@ -62,11 +63,12 @@ function getBinaryVertexLayout(header: string) {
             throw new Error('Unsupported PLY: list properties in vertex element')
         }
 
-        const [, type] = line.split(/\s+/)
+        const [, type, name] = line.split(/\s+/)
         const size = PLY_TYPE_SIZES[type]
         if (!size) {
             throw new Error(`Unsupported PLY property type: ${type}`)
         }
+        properties.set(name, { type, offset: vertexRecordSize })
         vertexRecordSize += size
     }
 
@@ -74,7 +76,7 @@ function getBinaryVertexLayout(header: string) {
         throw new Error('Invalid PLY: vertex element has no scalar properties')
     }
 
-    return { lines, vertexElementIndex, vertexCount, vertexRecordSize }
+    return { lines, vertexElementIndex, vertexCount, vertexRecordSize, properties }
 }
 
 function replaceVertexCount(headerLines: string[], vertexElementIndex: number, vertexCount: number) {
@@ -87,12 +89,7 @@ export function addPlySampleSuffix(filename: string, samplePercent: number) {
     return filename.replace(/\.ply$/i, `-sample${samplePercent}.ply`)
 }
 
-export function downsamplePlyBytes(buffer: ArrayBuffer, samplePercent: number) {
-    if (samplePercent >= 100) return buffer
-    if (samplePercent <= 0 || samplePercent > 100) {
-        throw new Error(`Invalid PLY sample percent: ${samplePercent}`)
-    }
-
+export function binaryPlyLayout(buffer: ArrayBuffer) {
     const source = new Uint8Array(buffer)
     const headerEnd = findHeaderEnd(source)
     const header = new TextDecoder().decode(source.slice(0, headerEnd))
@@ -101,17 +98,26 @@ export function downsamplePlyBytes(buffer: ArrayBuffer, samplePercent: number) {
         throw new Error('Unsupported PLY format: expected binary_little_endian 1.0')
     }
 
-    const { lines, vertexElementIndex, vertexCount, vertexRecordSize } = getBinaryVertexLayout(header)
+    const layout = getBinaryVertexLayout(header)
+    const vertexDataEnd = headerEnd + layout.vertexCount * layout.vertexRecordSize
+    if (vertexDataEnd > source.length) {
+        throw new Error('Invalid PLY: vertex data is shorter than declared')
+    }
+    return { ...layout, vertexDataStart: headerEnd, vertexDataEnd }
+}
+
+export function downsamplePlyBytes(buffer: ArrayBuffer, samplePercent: number) {
+    if (samplePercent >= 100) return buffer
+    if (samplePercent <= 0 || samplePercent > 100) {
+        throw new Error(`Invalid PLY sample percent: ${samplePercent}`)
+    }
+
+    const source = new Uint8Array(buffer)
+    const { lines, vertexElementIndex, vertexCount, vertexRecordSize, vertexDataStart, vertexDataEnd } = binaryPlyLayout(buffer)
     const stride = Math.max(1, Math.round(100 / samplePercent))
     const sampledCount = Math.ceil(vertexCount / stride)
     const sampledHeader = replaceVertexCount(lines, vertexElementIndex, sampledCount)
     const sampledHeaderBytes = new TextEncoder().encode(sampledHeader)
-
-    const vertexDataStart = headerEnd
-    const vertexDataEnd = vertexDataStart + vertexCount * vertexRecordSize
-    if (vertexDataEnd > source.length) {
-        throw new Error('Invalid PLY: vertex data is shorter than declared')
-    }
 
     const tail = source.slice(vertexDataEnd)
     const sampledVertexBytes = new Uint8Array(sampledCount * vertexRecordSize)
