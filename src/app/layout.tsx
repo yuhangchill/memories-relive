@@ -21,7 +21,8 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "Memories Relive",
+  title: "Memories Relived",
+  authors: [{ name: "Yuhang Qiu", url: "https://yuhangqiu.net/" }],
   description: "3D point cloud memory viewer",
   icons: {
     icon: [

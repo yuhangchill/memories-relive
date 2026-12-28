@@ -1,37 +1,96 @@
 'use client'
 
-import { useRef, useState, useEffect, useCallback } from 'react'
+import { memo, useRef, useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/store'
 import gsap from 'gsap'
 import { Upload, X, Loader2, AlertCircle } from 'lucide-react'
+import { useReducedMotion } from 'framer-motion'
 import { UploadPreviewModal } from './UploadPreviewModal'
+import controls from './archiveControls.module.css'
+
+// Keep the card tree stable while tabs animate and upload progress changes.
+const MemoryTiles = memo(function MemoryTiles() {
+    const router = useRouter()
+    const memories = useStore(s => s.memories)
+    const set = useStore(s => s.set)
+    return (
+        <div data-grid-scroll className="h-full bg-[#0a0a0a] overflow-y-auto px-8 pt-10 pb-24">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
+                {memories.map((mem, index) => (
+                    <button
+                        key={mem.id}
+                        data-memory-id={mem.id}
+                        style={{ animationDelay: Math.min(index, 6) * 28 + 'ms' }}
+                        onClick={() => {
+                            set({ activeMemoryId: mem.id })
+                            router.push(`/${encodeURIComponent(mem.id)}`)
+                        }}
+                        className="tile group relative aspect-[4/3] overflow-hidden rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-colors duration-500 cursor-pointer text-left"
+                    >
+                        {/* Thumbnail Image */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                            src={mem.thumbnail_url || ''}
+                            alt={mem.title}
+                            loading={index < 9 ? 'eager' : 'lazy'}
+                            className="absolute inset-0 w-full h-full object-cover opacity-70 group-hover:opacity-100 motion-safe:group-hover:scale-105 transition-[opacity,scale] duration-700 motion-reduce:transition-none ease-out"
+                        />
+
+                        {/* Gradient Overlay */}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+
+                        {/* Label */}
+                        <div className="absolute bottom-0 left-0 right-0 p-5">
+                            <h2
+                                className="text-lg font-medium tracking-wide text-white/90 group-hover:text-white transition-colors"
+                                style={{ fontFamily: 'var(--font-space-grotesk), sans-serif' }}
+                            >
+                                {mem.title}
+                            </h2>
+                            <span className="text-[11px] text-white/40 group-hover:text-white/60 transition-colors mt-1 inline-block">
+                                by {mem.creator_name || 'Anonymous'}
+                            </span>
+                        </div>
+
+                        {/* Hover glow */}
+                        <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-blue-500/5 via-transparent to-purple-500/5 pointer-events-none" />
+                    </button>
+                ))}
+            </div>
+        </div>
+    )
+})
 
 export function Gallery({ active }: { active: boolean }) {
-    const { memories, set, generating, generatingProgress, generateMemory, pendingMemory, discardPendingMemory } = useStore((s) => s)
-    const router = useRouter()
+    const generating = useStore(s => s.generating)
+    const generatingProgress = useStore(s => s.generatingProgress)
+    const generateMemory = useStore(s => s.generateMemory)
+    const pendingMemory = useStore(s => s.pendingMemory)
+    const discardPendingMemory = useStore(s => s.discardPendingMemory)
     const [uploadOpen, setUploadOpen] = useState(false)
     const [dragOver, setDragOver] = useState(false)
     const [uploadError, setUploadError] = useState<string | null>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
     const popoverRef = useRef<HTMLDivElement>(null)
+    const reduceMotion = useReducedMotion()
 
     // GSAP animate popover in
     useEffect(() => {
-        if (uploadOpen && popoverRef.current) {
+        if (uploadOpen && popoverRef.current && !reduceMotion) {
             gsap.fromTo(popoverRef.current,
-                { opacity: 0, scale: 0.9, y: 12 },
-                { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'back.out(1.4)' }
+                { opacity: 0, scale: 0.96, y: 6 },
+                { opacity: 1, scale: 1, y: 0, duration: 0.26, ease: 'power3.out' }
             )
         }
-    }, [uploadOpen])
+    }, [uploadOpen, reduceMotion])
 
     // Close popover with GSAP out animation
     const closePopover = useCallback(() => {
-        if (popoverRef.current) {
+        if (popoverRef.current && !reduceMotion) {
             gsap.to(popoverRef.current, {
-                opacity: 0, scale: 0.9, y: 12,
-                duration: 0.2, ease: 'power2.in',
+                opacity: 0, scale: 0.96, y: 6, overwrite: true,
+                duration: 0.15, ease: 'power2.in',
                 onComplete: () => {
                     setUploadOpen(false)
                     setUploadError(null)
@@ -41,7 +100,7 @@ export function Gallery({ active }: { active: boolean }) {
             setUploadOpen(false)
             setUploadError(null)
         }
-    }, [])
+    }, [reduceMotion])
 
     // Handle file selection — generates assets, then shows preview modal
     const handleFile = useCallback(async (file: File) => {
@@ -80,58 +139,18 @@ export function Gallery({ active }: { active: boolean }) {
     }, [handleFile])
 
     return (
-        <div className="h-full bg-[#0a0a0a] overflow-y-auto">
-            {/* Grid */}
-            <div className="px-8 py-10">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
-                    {memories.map((mem, index) => (
-                        <button
-                            key={mem.id}
-                            style={{ animationDelay: Math.min(index, 6) * 28 + 'ms' }}
-                            onClick={() => {
-                                set({ activeMemoryId: mem.id })
-                                router.push(`/${encodeURIComponent(mem.id)}`)
-                            }}
-                            className="tile group relative aspect-[4/3] overflow-hidden rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-all duration-500 cursor-pointer text-left"
-                        >
-                            {/* Thumbnail Image */}
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                                src={mem.thumbnail_url || ''}
-                                alt={mem.title}
-                                className="absolute inset-0 w-full h-full object-cover opacity-70 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700 ease-out"
-                            />
-
-                            {/* Gradient Overlay */}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-
-                            {/* Label */}
-                            <div className="absolute bottom-0 left-0 right-0 p-5">
-                                <h2
-                                    className="text-lg font-medium tracking-wide text-white/90 group-hover:text-white transition-colors"
-                                    style={{ fontFamily: 'var(--font-space-grotesk), sans-serif' }}
-                                >
-                                    {mem.title}
-                                </h2>
-                                <span className="text-[11px] text-white/40 group-hover:text-white/60 transition-colors mt-1 inline-block">
-                                    by {mem.creator_name || 'Anonymous'}
-                                </span>
-                            </div>
-
-                            {/* Hover glow */}
-                            <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-blue-500/5 via-transparent to-purple-500/5 pointer-events-none" />
-                        </button>
-                    ))}
-                </div>
-            </div>
+        <div className="relative h-full">
+            <MemoryTiles />
 
             {/* Save Memory FAB + Popover */}
-            <div className="fixed bottom-8 right-8 z-40 flex flex-col items-end gap-3">
+            <div className={controls.save} onKeyDown={event => {
+                if (event.key === 'Escape' && uploadOpen && !generating) closePopover()
+            }}>
                 {/* Popover — appears above button */}
                 {uploadOpen && (
                     <div
                         ref={popoverRef}
-                        className="w-80 bg-[#1a1a1a] border border-white/10 rounded-xl p-5 shadow-2xl shadow-black/50 origin-bottom-right"
+                        className={controls.popover}
                     >
                         <div className="flex items-center justify-between mb-4">
                             <h3 className="text-sm font-medium text-white/90">
@@ -140,9 +159,9 @@ export function Gallery({ active }: { active: boolean }) {
                             {!generating && (
                                 <button
                                     onClick={closePopover}
-                                    className="text-white/30 hover:text-white/70 transition-colors cursor-pointer"
+                                    className={controls.button} data-kind="icon" aria-label="Close upload"
                                 >
-                                    <X size={16} />
+                                    <X />
                                 </button>
                             )}
                         </div>
@@ -150,7 +169,7 @@ export function Gallery({ active }: { active: boolean }) {
                         {/* Generating state */}
                         {generating && (
                             <div className="flex flex-col items-center gap-3 py-6">
-                                <Loader2 size={28} className="animate-spin text-blue-400" />
+                                <Loader2 size={28} className="motion-safe:animate-spin text-[var(--archive-ink)]" />
                                 <p className="text-xs text-white/50 text-center">{generatingProgress}</p>
                                 <p className="text-[10px] text-white/25 text-center">This may take 30-60 seconds</p>
                             </div>
@@ -159,21 +178,19 @@ export function Gallery({ active }: { active: boolean }) {
                         {/* Upload area — default state */}
                         {!generating && (
                             <>
-                                <div
+                                <button
+                                    type="button"
                                     onDragOver={onDragOver}
                                     onDragLeave={onDragLeave}
                                     onDrop={onDrop}
                                     onClick={() => fileInputRef.current?.click()}
-                                    className={`border border-dashed rounded-lg p-6 flex flex-col items-center gap-2 cursor-pointer transition-all duration-200 ${
-                                        dragOver
-                                            ? 'border-blue-400/50 bg-blue-500/10 text-blue-300/70'
-                                            : 'border-white/10 text-white/30 hover:border-white/20 hover:text-white/50'
-                                    }`}
+                                    className={controls.drop}
+                                    data-drag={dragOver}
                                 >
                                     <Upload size={24} strokeWidth={1.5} />
-                                    <p className="text-xs">Drag or click to select</p>
-                                    <p className="text-[10px] text-white/15">JPG, PNG, WEBP, HEIC</p>
-                                </div>
+                                    <span className="text-xs">Drag or click to select</span>
+                                    <span className="text-[11px] text-white/55">JPG, PNG, WEBP, HEIC</span>
+                                </button>
 
                                 <input
                                     ref={fileInputRef}
@@ -209,20 +226,18 @@ export function Gallery({ active }: { active: boolean }) {
                         }
                     }}
                     disabled={generating}
-                    className={`flex items-center gap-2 px-5 py-3 rounded-full font-medium text-sm shadow-lg shadow-black/30 transition-all duration-300 cursor-pointer ${
-                        generating
-                            ? 'bg-white/50 text-[#0a0a0a]/70'
-                            : 'bg-white/90 hover:bg-white text-[#0a0a0a] hover:scale-105'
-                    }`}
+                    aria-expanded={uploadOpen}
+                    className={controls.button}
+                    data-kind="primary"
                 >
                     {generating ? (
                         <>
-                            <Loader2 size={18} className="animate-spin" />
+                            <Loader2 className="motion-safe:animate-spin" />
                             <span>Generating...</span>
                         </>
                     ) : (
                         <>
-                            <Upload size={18} strokeWidth={2} />
+                            <Upload />
                             <span>Save Memory</span>
                         </>
                     )}
@@ -232,7 +247,7 @@ export function Gallery({ active }: { active: boolean }) {
             {/* Click-away backdrop for popover */}
             {uploadOpen && !generating && (
                 <div
-                    className="fixed inset-0 z-30"
+                    className="absolute inset-0 z-30"
                     onClick={closePopover}
                 />
             )}

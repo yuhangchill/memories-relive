@@ -1,0 +1,128 @@
+/* A single shape and touch target for archive actions, over tiles or a live scan. */
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: none;
+    min-width: 44px;
+    height: 44px;
+    padding-inline: 20px;
+    border: 0;
+    border-radius: 999px;
+    background-color: #171717ed;
+    color: #e4e4e4;
+    box-shadow: inset 0 0 0 1px #ffffff1f, 0 3px 12px #0002;
+    font: 500 14px/20px var(--font-space-grotesk), sans-serif;
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+    user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 290ms cubic-bezier(.2,.88,.25,1),
+        background-color 180ms, color 180ms, box-shadow 180ms, opacity 180ms;
+}
+
+.button svg {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.75;
+    flex: none;
+}
+
+.button[data-kind=icon] {
+    width: 44px;
+    padding: 0;
+}
+
+.button[data-kind=primary] {
+    color: #0a0a0a;
+    background-color: var(--archive-ink);
+    box-shadow: 0 6px 18px #0004;
+}
+
+.button:disabled { cursor: wait; opacity: .48; }
+
+.button:focus-visible, .drop:focus-visible {
+    outline: 2px solid var(--archive-ink);
+    outline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .button:enabled:hover {
+        background-color: #262626;
+        color: var(--archive-ink);
+        box-shadow: inset 0 0 0 1px #ffffff30, 0 5px 14px #0004;
+        transform: translateY(-1px) scale(1.025);
+    }
+    .button[data-kind=primary]:enabled:hover {
+        background-color: color-mix(in srgb, var(--archive-ink), white 37%);
+        color: #0a0a0a;
+        box-shadow: 0 8px 20px #0005;
+    }
+}
+
+.button:enabled:active {
+    transform: scale(.958);
+    transition-duration: 80ms;
+}
+
+.save {
+    --inset: clamp(14px, 3vw, 32px);
+    position: absolute;
+    right: var(--inset);
+    bottom: max(var(--inset), calc(env(safe-area-inset-bottom) + 12px));
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 12px;
+    font-family: var(--font-space-grotesk), sans-serif;
+}
+
+.popover {
+    width: min(320px, calc(100vw - 2 * var(--inset)));
+    max-height: calc(100dvh - 130px);
+    overflow-y: auto;
+    padding: 20px;
+    border-radius: 18px;
+    border: 1px solid #ffffff1a;
+    background: #171717;
+    box-shadow: 0 12px 40px #0008;
+    transform-origin: bottom right;
+}
+
+.popover .button { margin: -10px -10px -10px 0; }
+
+.drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 24px 12px;
+    color: #bdbdbd;
+    border: 1px dashed #ffffff36;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background-color 180ms, border-color 180ms, color 180ms;
+}
+
+.drop > * { pointer-events: none; }
+.drop:hover, .drop[data-drag=true] {
+    border-color: var(--archive-ink);
+    color: var(--archive-ink);
+    background: color-mix(in srgb, var(--archive-ink) 6%, transparent);
+}
+
+@media (max-width: 640px) {
+    .button { padding-inline: 15px; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .button, .button:enabled:hover, .button:enabled:active, .drop {
+        transition: none;
+        transform: none;
+    }
+}

@@ -35,6 +35,11 @@ const glyphs: Record<ArchiveView, string[]> = {
 const outlines = { garden: Trees, grid: LayoutGrid, spatial: Map, about: Info }
 const labels = { garden: 'Garden', grid: 'Grid', spatial: 'Spatial', about: 'About' }
 
+// Warm only the code on intent. PLY transfers still require a visit.
+function preloadGarden() {
+    void import('@/components/canvas/GardenScene').catch(() => {})
+}
+
 interface Props {
     active: ArchiveView
     onChange: (view: ArchiveView) => void
@@ -81,6 +86,8 @@ export function ArchiveTabs({ active, onChange }: Props) {
                         aria-controls={'panel-' + id} aria-selected={id === active}
                         tabIndex={id === active ? 0 : -1}
                         className={styles.tab}
+                        onPointerEnter={id === 'garden' ? preloadGarden : undefined}
+                        onFocus={id === 'garden' ? preloadGarden : undefined}
                         onClick={() => onChange(id)}
                         onKeyDown={event => {
                             if (event.altKey || event.ctrlKey || event.metaKey) return

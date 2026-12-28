@@ -5,7 +5,9 @@ import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { useStore } from '@/store'
-import { archiveURL, archiveView, views, type ArchiveView } from '@/lib/archive'
+import { archiveURL, archiveView, connectsScans, views, type ArchiveView } from '@/lib/archive'
+import { useArchiveMotion } from '@/components/dom/useArchiveMotion'
+import { ArrowUpRight } from 'lucide-react'
 import { AccentControl } from '@/components/dom/AccentControl'
 import { ArchiveTabs } from '@/components/dom/ArchiveTabs'
 import { Gallery } from '@/components/dom/Gallery'
@@ -29,6 +31,13 @@ function Archive() {
   const set = useStore(s => s.set)
   const active = archiveView(params.get('view'))
   const [visited, setVisited] = useState<ArchiveView[]>([active])
+  const [origin, setOrigin] = useState(active)
+  const [gardenReady, setGardenReady] = useState(false)
+  const ready = useCallback(() => setGardenReady(true), [])
+  const paired = connectsScans(origin, active)
+  const waiting = paired && active === 'garden' && !gardenReady
+  const shown = waiting ? 'grid' : active
+  const { deck, project } = useArchiveMotion(shown)
   const [lastMemory, setLastMemory] = useState(params.get('memory'))
   const focus = active === 'garden' ? params.get('memory') : lastMemory
 
@@ -36,8 +45,17 @@ function Archive() {
     if (memories.length === 0) fetchMemories()
   }, [memories.length, fetchMemories])
 
+  // Keep the grid up until the first points have formed. On a slow connection
+  // or a device without WebGL, let Garden display its own loading/error UI.
+  useEffect(() => {
+    if (!waiting) return
+    const timer = window.setTimeout(ready, 1800)
+    return () => window.clearTimeout(timer)
+  }, [waiting, ready])
+
   function changeTab(id: ArchiveView) {
     if (active === id) return
+    setOrigin(active)
     if (active === 'garden') setLastMemory(focus)
     setVisited(prev => prev.includes(id) ? prev : [...prev, id])
     window.history.replaceState(null, '', archiveURL(window.location.href, id, focus))
@@ -59,20 +77,20 @@ function Archive() {
         <ArchiveTabs active={active} onChange={changeTab} />
       </header>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        {/* Mount on first visit. Inactive views retain their camera and scroll position,
-            but never intercept a click or keyboard focus while fading out. */}
+      <div ref={deck} className={styles.deck} data-pair={paired} data-start={visited.length === 1 && active === 'grid'}>
+        {/* Prime the first grid thumbnails while Garden loads. Inactive views
+            retain their camera and scroll position without intercepting input. */}
         {views.map((id, i) => {
           const current = active === id
-          const mounted = current || visited.includes(id)
+          const mounted = current || visited.includes(id) || (id === 'grid' && visited.includes('garden'))
           return (
             <section key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id}
-              aria-hidden={!current} inert={!current} tabIndex={current ? 0 : -1}
+              aria-hidden={!current} inert={!current} aria-busy={current && waiting} tabIndex={current ? 0 : -1}
               className={styles.panel}
-              data-side={current ? 'current' : i < views.indexOf(active) ? 'left' : 'right'}>
+              data-side={shown === id ? 'current' : i < views.indexOf(shown) ? 'left' : 'right'}>
               {mounted && id === 'grid' && <Gallery active={current} />}
               {mounted && id === 'garden' && (
-                <GardenScene active={current} focus={focus}
+                <GardenScene active={current} focus={focus} onReady={ready} projection={project}
                   onFocus={memory => {
                     window.history.replaceState(null, '', archiveURL(window.location.href, 'garden', memory))
                   }}
@@ -90,6 +108,7 @@ function Archive() {
             </section>
           )
         })}
+        <div className={styles.waiting} aria-hidden={!waiting} role="status">Loading point clouds…</div>
       </div>
     </main>
   )
@@ -108,6 +127,14 @@ function About() {
             Each scan holds a small part of a much longer story.</p>
           <p>In the garden, bring these fragments together. Move around them, follow the
             glints on their surfaces and open a memory to read about its traces.</p>
+          <footer className={styles.credits}>
+            <div>Memories Relived <span>by</span> <a href="https://yuhangqiu.net/" target="_blank"
+              rel="noopener noreferrer">Yuhang Qiu<ArrowUpRight aria-hidden="true" /></a></div>
+            <div>MS Computational Design Practices · Columbia GSAPP · 2026</div>
+            <div>Advisor · Chris Woebken</div>
+            <a href="https://gsapp-cdp.github.io/archive/projects/2026/memories-relived/" target="_blank"
+              rel="noopener noreferrer">GSAPP Project Archive<ArrowUpRight aria-hidden="true" /></a>
+          </footer>
         </div>
       </article>
     </div>

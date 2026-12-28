@@ -1,19 +1,28 @@
 'use client'
 
-import { Component, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo,
+    useRef, useState, type ReactNode, type Ref } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Vector3 } from 'three'
 import { CameraControls } from '@react-three/drei'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Focus, Maximize2, Minimize2, Move, Pause, Play, RotateCcw } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Focus, Maximize2, Minimize2, Move, Pause, Play, RotateCcw } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
 import { useStore } from '@/store'
+import type { ScanProjection } from '@/lib/archive'
 import { fieldOfView, frameGarden, gardenAsset, layoutKey, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
+import controls from '@/components/dom/archiveControls.module.css'
 import styles from './garden.module.css'
 
-interface GardenProps {
-    active?: boolean
+interface GardenBridge {
+    active: boolean
+    projection: Ref<ScanProjection>
+    onReady: () => void
+}
+
+interface GardenProps extends GardenBridge {
     focus: string | null
     onFocus: (id: string | null) => void
     onOpen: (id: string) => void
@@ -25,7 +34,7 @@ interface Entry {
     scan: Scan
 }
 
-interface StageProps {
+interface StageProps extends GardenBridge {
     assets: GardenAsset[]
     entries: Entry[]
     offsets: Offsets
@@ -38,8 +47,11 @@ interface StageProps {
     onMove: (id: string, delta: Point) => void
 }
 
-function Stage({ assets, entries, offsets, selected, arranging, playing, reduced, reset, onSelect, onMove }: StageProps) {
+function Stage({ active, projection, onReady, assets, entries, offsets, selected, arranging, playing,
+    reduced, reset, onSelect, onMove }: StageProps) {
     const controls = useRef<CameraControls>(null)
+    const camera = useThree(s => s.camera)
+    const revealTime = useRef(0)
     const size = useThree(s => s.size)
     const aspect = size.width / Math.max(size.height, 1)
     // The manifest fixes every slot before the first worker response. Arrival
@@ -57,6 +69,19 @@ function Stage({ assets, entries, offsets, selected, arranging, playing, reduced
     const elapsed = useRef<number | null>(null)
     const phase = useRef(0)
     const resumeAfter = useRef(0)
+
+    // Project on demand from the camera the visitor actually left in place,
+    // including edits, orbit and zoom. Only visible Grid tiles request a point.
+    useImperativeHandle(projection, () => {
+        const point = new Vector3()
+        return (id: string) => {
+            const center = positions.get(id)
+            if (!center || (selection && selection !== id)) return null
+            point.fromArray(center).project(camera)
+            if (point.z < -1 || point.z > 1 || !Number.isFinite(point.x + point.y)) return null
+            return { x: (point.x + 1) / 2, y: (1 - point.y) / 2 }
+        }
+    }, [camera, positions, selection])
 
     function takeControl() {
         elapsed.current = null
@@ -88,10 +113,18 @@ function Stage({ assets, entries, offsets, selected, arranging, playing, reduced
     // interrupt the shot at any frame, including while more scans arrive.
     useFrame(({ invalidate }, dt) => {
         const view = controls.current
-        if (!view || !playing) return
+        if (!view || !active) return
+        const step = Math.min(dt, 0.05)
+        if (revealTime.current >= 0) {
+            revealTime.current += step
+            if (!playing || revealTime.current >= 0.14) {
+                revealTime.current = -1
+                onReady()
+            }
+        }
+        if (!playing) return
         invalidate()
         if (view.currentAction) return
-        const step = Math.min(dt, 0.05)
         if (elapsed.current !== null && anchor) {
             elapsed.current += step
             const { target: [a, b, c], distance: d, done } = openingFrame(overview, anchor, assets.length, elapsed.current)
@@ -181,7 +214,7 @@ function useScans(assets: GardenAsset[], focus: string | null) {
     return { results, retry }
 }
 
-export default function GardenScene({ active = true, focus, onFocus: setFocus, onOpen }: GardenProps) {
+export default function GardenScene({ active, projection, onReady, focus, onFocus: setFocus, onOpen }: GardenProps) {
     const memories = useStore(s => s.memories)
     const loading = useStore(s => s.memoriesLoading)
     const error = useStore(s => s.memoriesError)
@@ -204,7 +237,7 @@ export default function GardenScene({ active = true, focus, onFocus: setFocus, o
     const [reset, setReset] = useState(0)
     const reduced = !!useReducedMotion()
     const [autoplay, setAutoplay] = useState<boolean | null>(null)
-    const playing = active && (autoplay ?? !reduced) && !arranging
+    const playing = (autoplay ?? !reduced) && !arranging
     const index = entries.findIndex(entry => entry.id === focus)
     const selected = entries[index]
     const failed = assets.filter(asset => results.has(asset.id) && !results.get(asset.id)).length
@@ -233,10 +266,13 @@ export default function GardenScene({ active = true, focus, onFocus: setFocus, o
     }
 
     const waitingForFocus = focus && !results.has(focus) && assets.some(a => a.id === focus)
+    useEffect(() => {
+        if (!count && !loading && !pending) onReady()
+    }, [count, loading, pending, onReady])
     if (!count || waitingForFocus) {
         return <div className={styles.status} role="status">
             {loading || pending > 0 ? 'Loading point clouds…' : error || failed
-                ? <>Could not load the garden. <button onClick={() => error ? refresh() : retry()}>Retry</button></>
+                ? <>Could not load the garden. <button className={controls.button} data-kind="primary" onClick={() => error ? refresh() : retry()}>Retry</button></>
                 : 'No public scans yet. Add a memory in Grid.'}
         </div>
     }
@@ -261,38 +297,46 @@ export default function GardenScene({ active = true, focus, onFocus: setFocus, o
                         onCreated={({ raycaster }) => { raycaster.params.Points.threshold = 0.085 }}
                         fallback={<p className={styles.status}>WebGL is unavailable. Open Grid to browse the archive.</p>}>
                         <color attach="background" args={['#080808']} />
-                        <Stage assets={assets} entries={entries} selected={selected} offsets={offsets} arranging={arranging}
+                        <Stage active={active} projection={projection} onReady={onReady}
+                            assets={assets} entries={entries} selected={selected} offsets={offsets} arranging={arranging}
                             reduced={reduced} playing={playing} reset={reset} onSelect={setFocus} onMove={move} />
                     </Canvas>
                 </CanvasBoundary>
             </div>
 
-            {immersive && <button className={styles.restore} aria-label="Show controls" title="Show controls (Esc)"
+            {immersive && <button className={`${controls.button} ${styles.restore}`} data-kind="icon" aria-label="Show controls" title="Show controls (Esc)"
                 onClick={() => setImmersive(false)}><Minimize2 /></button>}
             <div className={styles.toolbar}>
                 <span className={styles.hint} role="status">
                     {arranging ? (unsaved ? 'Layout only saved for this session' : 'Drag a memory to move it · Saved on this device')
                         : pending > 0 ? 'Loading ' + count + ' / ' + assets.length
-                        : failed ? <button onClick={retry}>Retry {failed} missing {failed === 1 ? 'scan' : 'scans'}</button>
+                        : failed ? <button className={controls.button} onClick={retry}>Retry {failed} missing {failed === 1 ? 'scan' : 'scans'}</button>
                         : <><span className={styles.desktop}>Drag to orbit · Scroll to zoom</span>
                             <span className={styles.touch}>Drag to orbit · Pinch to zoom</span></>}
                 </span>
                 {arranging ? (
-                    <button onClick={() => { save({}); overview() }} title="Reset layout" aria-label="Reset layout"><RotateCcw /></button>
+                    <button className={controls.button} data-kind="icon" onClick={() => { save({}); overview() }}
+                        title="Reset layout" aria-label="Reset layout"><RotateCcw /></button>
                 ) : (
-                    <button onClick={() => setAutoplay(!playing)} aria-label={playing ? 'Pause motion' : 'Play motion'}
+                    <button className={controls.button} data-kind="icon" onClick={() => setAutoplay(!playing)}
+                        aria-label={playing ? 'Pause motion' : 'Play motion'}
                         title={playing ? 'Pause motion' : 'Play motion'}>{playing ? <Pause /> : <Play />}</button>
                 )}
-                <button disabled={pending > 0 && !arranging} aria-pressed={arranging} onClick={() => {
-                    setFocus(null)
-                    setArranging(!arranging)
-                }}><Move />{arranging ? 'Done' : 'Arrange'}</button>
+                <button className={`${controls.button} ${styles.arrange}`} data-kind={selected ? 'secondary' : 'primary'}
+                    disabled={pending > 0 && !arranging} aria-pressed={arranging} onClick={() => {
+                        setFocus(null)
+                        setArranging(!arranging)
+                    }}>
+                    {arranging ? <><Check />Done</> : <><Move />Arrange</>}
+                </button>
             </div>
 
             {!arranging && <div className={styles.caption}>
                 <div className={styles.actions}>
-                    <button title="Fit all memories" aria-label="Fit all memories" onClick={overview}><Focus /></button>
-                    <button title="Hide controls" aria-label="Hide controls" onClick={() => { stage.current?.focus(); setImmersive(true) }}><Maximize2 /></button>
+                    <button className={controls.button} data-kind="icon" title="Fit all memories"
+                        aria-label="Fit all memories" onClick={overview}><Focus /></button>
+                    <button className={controls.button} data-kind="icon" title="Hide controls" aria-label="Hide controls"
+                        onClick={() => { stage.current?.focus(); setImmersive(true) }}><Maximize2 /></button>
                 </div>
                 <div className={styles.index}>
                     <button onClick={() => step(-1)} aria-label="Previous memory"><ChevronLeft /></button>
@@ -306,7 +350,8 @@ export default function GardenScene({ active = true, focus, onFocus: setFocus, o
                     </label>
                     <button onClick={() => step(1)} aria-label="Next memory"><ChevronRight /></button>
                 </div>
-                {selected && <button className={styles.open} aria-label={'Open ' + selected.title} onClick={() => onOpen(selected.id)}>
+                {selected && <button className={`${controls.button} ${styles.open}`} data-kind="primary"
+                    aria-label={'Open ' + selected.title} onClick={() => onOpen(selected.id)}>
                     Open <ArrowUpRight />
                 </button>}
             </div>}

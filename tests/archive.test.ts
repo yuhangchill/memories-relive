@@ -1,11 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveURL, archiveView, tabForKey, views } from '../src/lib/archive'
+import { archiveURL, archiveView, connectsScans, tabForKey, tileOffset, views } from '../src/lib/archive'
 
 test('the archive opens Grid by default, including after a stale link', () => {
     assert.equal(archiveView(null), 'grid')
     assert.equal(archiveView('unknown'), 'grid')
     for (const id of views) assert.equal(archiveView(id), id)
+})
+
+test('only the two directions between Garden and Grid share scan transitions', () => {
+    const pairs = views.flatMap(from => views.filter(to => connectsScans(from, to)).map(to => [from, to]))
+    assert.deepEqual(pairs, [['garden', 'grid'], ['grid', 'garden']])
+})
+
+test('card travel follows the projected point and remains bounded at extreme zoom', () => {
+    for (const width of [110, 320, 540]) {
+        const center = tileOffset(0, 0, width)
+        assert.equal(center.x, 0)
+        assert.equal(center.y, 0)
+        let previous = 0
+        for (const factor of [0.01, 1, 10, 1000, 1e6]) {
+            const { x, y, scale } = tileOffset(-32 * factor, 45 * factor, width)
+            assert.ok(x < 0 && y > 0 && Math.abs(x * 45 + y * 32) < 1e-8)
+            const travel = Math.hypot(x, y)
+            assert.ok(travel > previous && travel < Math.min(width * 0.45, 172))
+            assert.ok(scale >= 0.84 && scale <= 1)
+            previous = travel
+        }
+    }
 })
 
 test('tab links preserve unrelated URL state and restore the selected scan only in Garden', () => {

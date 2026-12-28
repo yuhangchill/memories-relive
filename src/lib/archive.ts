@@ -1,5 +1,19 @@
 export const views = ['garden', 'grid', 'spatial', 'about'] as const
 export type ArchiveView = typeof views[number]
+export type ScanProjection = (id: string) => { x: number; y: number } | null
+
+export function connectsScans(from: ArchiveView, to: ArchiveView) {
+    return (from === 'garden' && to === 'grid') || (from === 'grid' && to === 'garden')
+}
+
+// Travel toward the projected scan, with a soft limit so an orbit, zoom or
+// a long scroll can't send cards flying across the window.
+export function tileOffset(dx: number, dy: number, width: number) {
+    const limit = Math.min(width * 0.45, 172)
+    const distance = Math.hypot(dx, dy)
+    const gain = 0.84 * limit / Math.hypot(limit, distance)
+    return { x: dx * gain, y: dy * gain, scale: 0.93 - 0.09 * distance / (limit + distance) }
+}
 
 export function archiveView(value: string | null): ArchiveView {
     return views.find(id => id === value) ?? 'grid'

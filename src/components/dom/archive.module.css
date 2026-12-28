@@ -168,6 +168,14 @@
     to { transform: none; opacity: 1; }
 }
 
+.deck {
+    position: relative;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+    isolation: isolate;
+}
+
 .panel {
     position: absolute;
     inset: 0;
@@ -189,6 +197,49 @@
     transition: opacity 240ms cubic-bezier(.22,.68,.28,1), transform 380ms cubic-bezier(.22,1,.36,1);
 }
 
+/* A single opaque grid fades over a stable, full-brightness scene. Fading
+   both panels independently would expose black between matching objects. */
+@media (prefers-reduced-motion: no-preference) {
+    .deck[data-pair=true] :global(#panel-garden) {
+        z-index: 1;
+        opacity: 1;
+        transform: none;
+        transition: visibility 0s 430ms;
+    }
+    .deck[data-pair=true] :global(#panel-grid) {
+        z-index: 2;
+        transform: none;
+        transition: opacity 420ms cubic-bezier(.32,.04,.22,1), visibility 0s 430ms;
+    }
+    .deck[data-pair=true] .panel[data-side=current]:global(#panel-garden) { transition: none; }
+    .deck[data-pair=true] .panel[data-side=current]:global(#panel-grid) {
+        transition: opacity 390ms cubic-bezier(.25,.05,.2,1);
+    }
+}
+
+.waiting {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 3;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease;
+    padding: 12px 20px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px #ffffff1f, 0 3px 12px #0002;
+    background: #171717ed;
+    color: #eee;
+    white-space: nowrap;
+    font: 500 14px/20px var(--font-space-grotesk), sans-serif;
+}
+
+.waiting[aria-hidden=false] {
+    opacity: 1;
+    transition: opacity 200ms ease 340ms;
+}
+
 @media (max-width: 520px) {
     .rail { --height: 46px; font-size: 13px; }
     .label { gap: 6px; }
@@ -202,6 +253,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .waiting[aria-hidden] { transition: none; }
     .rail *, .rail *::before, .rail .tab[aria-selected], .tab .label, .panel, .panel[data-side] { transition: none; }
     .tab[aria-selected] .label, .tab[aria-selected]:hover .label, .tab[aria-selected]::before { transform: none; }
 }
@@ -242,6 +294,21 @@
     margin-top: 1.25em;
     color: #bdbdb8;
 }
+
+.credits {
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 1px solid #292929;
+    font: 400 13px/1.65 var(--font-space-grotesk), sans-serif;
+    color: #a9a9a9;
+}
+
+.credits div:first-child { color: #e5e5e5; font-size: 15px; margin-bottom: 5px; }
+.credits span { color: #999; }
+.credits a { display: inline-flex; align-items: center; gap: 2px; color: var(--archive-ink); }
+.credits > a { margin-top: 10px; }
+.credits a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.credits svg { width: 14px; height: 14px; stroke-width: 1.7; }
 
 @media (max-width: 700px) {
     .about article { grid-template-columns: 1fr; padding-top: 10px; row-gap: 22px; }

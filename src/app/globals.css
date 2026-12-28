@@ -41,14 +41,32 @@ body {
 }
 
 .memory-map-detail {
+  height: 170px;
+  min-height: 170px;
   border: 0.5px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.03),
     0 12px 30px rgba(0, 0, 0, 0.22);
 }
 
 .memory-map-spatial {
+  width: 100%;
+  height: 100%;
   min-height: 100%;
+  background: #0a0a0a;
+}
+
+/* Let the rail fade into the basemap. The pins and controls sit above the fade. */
+.memory-map-spatial .mapboxgl-map::after,
+.memory-map-spatial .memory-map-fallback::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(52px, 12%, 104px);
+  z-index: 1;
+  background: linear-gradient(to bottom, #0a0a0a, #0a0a0ac2 21%, #0a0a0a42 58%, #0a0a0a00);
+  pointer-events: none;
 }
 
 .memory-map .mapboxgl-canvas {
@@ -74,42 +92,84 @@ body {
   filter: invert(1) opacity(0.74);
 }
 
-.memory-map-marker {
-  position: relative;
-  width: 18px;
-  height: 18px;
+/* Mapbox alone translates the absolute hit area. Scaling this box or letting
+   it participate in document flow would move the anchor away from its GPS fix. */
+.memory-map .memory-map-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
   border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.8),
-    0 0 0 6px rgba(255, 255, 255, 0.13),
-    0 14px 34px rgba(255, 255, 255, 0.18);
-  cursor: pointer;
-  transition: box-shadow 180ms ease;
+  background: transparent;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
 }
+
+.memory-map-spatial .memory-map-marker {
+  cursor: pointer;
+}
+
+.memory-map-detail .memory-map-marker { pointer-events: none; }
 
 .memory-map-marker::after {
-  position: absolute;
-  inset: 5px;
-  border-radius: inherit;
-  background: #0a0a0a;
   content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: inherit;
+  background: #fff;
+  box-shadow: 0 0 6px #ffffff91, 0 0 16px 2px #ffffff40;
+  pointer-events: none;
 }
 
-.memory-map-marker:hover,
-.memory-map-marker[data-active="true"] {
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.86),
-    0 0 0 8px rgba(255, 255, 255, 0.22),
-    0 16px 46px rgba(255, 255, 255, 0.28);
-  transform: scale(1.16);
+.memory-map-marker:focus-visible {
+  outline: 1px solid #ffffff99;
+  outline-offset: -3px;
+}
+
+.memory-map-marker:is(:hover, :focus-visible, [data-active="true"])::after {
+  transform: scale(1.25);
+  box-shadow: 0 0 7px #ffffffaa, 0 0 19px 3px #ffffff50;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .memory-map-marker::after {
+    transition: transform 220ms cubic-bezier(.22,1,.36,1), box-shadow 220ms ease;
+  }
+}
+
+.memory-map-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: #0b0b0b;
+  container-type: size;
+}
+
+.memory-map-fallback-frame {
+  position: relative;
+  width: min(100cqw, 100cqh * 320 / 190);
+  aspect-ratio: 320 / 190;
+}
+
+.memory-map-fallback .memory-map-marker {
+  translate: -50% -50%;
 }
 
 .memory-map-preview {
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: 5;
-  width: 220px;
+  width: min(220px, 100% - 16px);
   overflow: hidden;
   border: 0.5px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
@@ -118,7 +178,7 @@ body {
     0 18px 70px rgba(0, 0, 0, 0.46),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   pointer-events: none;
-  transform: translate(-50%, -100%);
+  will-change: transform;
 }
 
 .memory-map-coordinate {
@@ -126,7 +186,7 @@ body {
   right: 10px;
   bottom: 10px;
   left: 10px;
-  z-index: 3;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -142,7 +202,7 @@ body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  #panel-grid .tile {
+  [data-start=true] #panel-grid .tile {
     animation: tile-in 360ms cubic-bezier(.22, 1, .36, 1) backwards;
   }
 }
