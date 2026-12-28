@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { groupBounds, groupPins, locationKey, photoLocation, placePreview } from '../src/lib/spatial'
+import { fallbackOverview, groupBounds, groupPins, locationKey, photoLocation, placePreview, spatialOverview } from '../src/lib/spatial'
 
 test('only valid GPS pairs reach the map, including zero and boundary values', () => {
     assert.deepEqual(photoLocation('0', 0), { latitude: 0, longitude: 0 })
@@ -21,6 +21,62 @@ test('reordering or renaming memories does not refit a manually zoomed view', ()
     assert.equal(locationKey([b, renamed]), key)
     assert.notEqual(locationKey([a, { ...b, latitude: 40.805 }]), key)
     assert.notEqual(locationKey([a]), key)
+})
+
+test('the initial overview leaves extra space and gives every photo a bounded vote', () => {
+    const west = { longitude: -120, latitude: 42 }
+    const east = { longitude: -70, latitude: 42 }
+    const balanced = spatialOverview([west, east], 1280, 720)!
+    const many = spatialOverview([west, ...Array(80).fill(east)], 1280, 720)!
+    assert.equal(balanced.center[0], -95)
+    assert.ok(many.center[0] > -95 && many.center[0] <= -87.5)
+    assert.equal(many.zoom, balanced.zoom)
+    const tightZoom = Math.log2((1280 - 2 * 84) * 360 / (50 * 512))
+    assert.ok(many.zoom < tightZoom - 0.3)
+    assert.equal(spatialOverview([], 1280, 720), null)
+    assert.equal(spatialOverview([east], 0, 720), null)
+    assert.ok(spatialOverview([east, east], 390, 620)!.zoom < 11)
+})
+
+test('density uses projected latitude and keeps distant pins inside portrait and landscape views', () => {
+    const west = { longitude: -74, latitude: 40 }
+    const east = { longitude: 121, latitude: 30 }
+    const north = { longitude: -5, latitude: 71 }
+    const south = { longitude: 6, latitude: -16 }
+    const mercator = (lat: number) => Math.atanh(Math.sin(lat * Math.PI / 180)) / (2 * Math.PI)
+    const tall = spatialOverview([south, north, north, north], 1280, 720)!
+    assert.equal(tall.projection, 'mercator')
+    const expectedY = 0.425 * mercator(south.latitude) + 0.575 * mercator(north.latitude)
+    assert.ok(Math.abs(mercator(tall.center[1]) - expectedY) < 1e-8)
+    for (const points of [[east, ...Array(80).fill(west)], [north, south, west, east]]) {
+        for (const [width, height] of [[390, 740], [812, 282], [1280, 680]]) {
+            const { center, projection, zoom } = spatialOverview(points, width, height)!
+            const world = 512 * 2 ** zoom
+            const y = projection === 'mercator' ? mercator : (lat: number) => lat / 360
+            const inset = Math.min(84, width * 0.2, height * 0.2)
+            for (const point of points) {
+                const dx = (point.longitude - center[0]) / 360
+                assert.ok(Math.abs(dx - Math.round(dx)) * world < width / 2 - inset)
+                assert.ok(Math.abs(y(point.latitude) - y(center[1])) * world < height / 2 - inset)
+            }
+        }
+    }
+})
+
+test('both live and fallback overviews keep nearby date-line pins together across input orders', () => {
+    const a = { longitude: -179, latitude: 42 }
+    const b = { longitude: 178, latitude: 42 }
+    const points = [a, a, b]
+    const overview = spatialOverview(points, 390, 740)!
+    assert.deepEqual(spatialOverview([b, a, a], 390, 740), overview)
+    assert.ok(overview.center[0] > 179.5 && overview.zoom > 4)
+    const fallback = fallbackOverview(points)!
+    const first = fallback.project(a)
+    const second = fallback.project(b)
+    assert.ok(first.x > 0.5 && second.x < 0.5)
+    assert.ok(first.x - second.x < 0.02)
+    assert.ok(first.x - 0.5 < 0.5 - second.x)
+    assert.equal(first.y, 0.5)
 })
 
 test('one lead pin keeps every overlapping memory in archive order as the map pans', () => {

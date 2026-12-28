@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, use
 import { ArrowUpRight, X, ZoomIn } from 'lucide-react'
 import type mapboxgl from 'mapbox-gl'
 import type { MemoryWithTraces } from '@/db'
-import { groupBounds, groupPins, locationKey, photoLocation, placePreview } from '@/lib/spatial'
+import { fallbackOverview, groupBounds, groupPins, locationKey, photoLocation, placePreview, spatialOverview } from '@/lib/spatial'
 import { MemoryImage } from './MemoryImage'
 
 const MAPBOX_TOKEN =
@@ -77,6 +77,9 @@ export function MapboxMemoryMap({
         [memories]
     )
 
+    const fallback = useMemo(() => showFallback && variant === 'spatial'
+        ? fallbackOverview(locatedMemories) : null, [locatedMemories, showFallback, variant])
+
     // Reframe on a size change only while the visitor is still looking at
     // the overview. Tab visits and title edits leave the camera alone.
     const framePhotos = useEffectEvent((map: mapboxgl.Map) => {
@@ -87,11 +90,18 @@ export function MapboxMemoryMap({
         framed.current = { key, width, height, manual: false }
         const first = locatedMemories[0]
         if (!first) return
+        if (variant === 'spatial') {
+            const overview = spatialOverview(locatedMemories, width, height)
+            if (!overview) return
+            if (map.getProjection().name !== overview.projection) map.setProjection(overview.projection)
+            map.jumpTo({ center: overview.center, zoom: overview.zoom })
+            return
+        }
         const bounds = groupBounds(locatedMemories)
         if (bounds) {
             map.fitBounds(bounds, {
-                padding: mapPadding(map, variant === 'spatial' ? 84 : 34),
-                maxZoom: variant === 'spatial' ? 12 : 10.5,
+                padding: mapPadding(map, 34),
+                maxZoom: 10.5,
                 duration: 0,
                 retainPadding: false,
             })
@@ -292,8 +302,9 @@ export function MapboxMemoryMap({
                     .addTo(map)
                 pins.set(memory, { anchor, marker })
             } else if (frame) {
-                anchor.style.left = (memory.longitude + 180) / 360 * 100 + '%'
-                anchor.style.top = (90 - memory.latitude) / 180 * 100 + '%'
+                const point = fallback?.project(memory)
+                anchor.style.left = (point?.x ?? (memory.longitude + 180) / 360) * 100 + '%'
+                anchor.style.top = (point?.y ?? (90 - memory.latitude) / 180) * 100 + '%'
                 frame.appendChild(anchor)
                 pins.set(memory, { anchor })
             }
@@ -307,7 +318,8 @@ export function MapboxMemoryMap({
         const regroup = () => {
             const next = groupPins(locatedMemories, memory => {
                 if (!map) {
-                    return { x: (memory.longitude + 180) / 360 * width, y: (90 - memory.latitude) / 180 * height }
+                    const point = fallback?.project(memory)
+                    return point ? { x: point.x * width, y: point.y * height } : null
                 }
                 const marker = pins.get(memory)?.marker
                 if (!marker) return null
@@ -362,7 +374,7 @@ export function MapboxMemoryMap({
             }
             dismiss()
         }
-    }, [activeMemoryId, locatedMemories, mapLoaded, showFallback, variant])
+    }, [activeMemoryId, fallback, locatedMemories, mapLoaded, showFallback, variant])
 
     useEffect(() => {
         if (mapLoaded || showFallback) notifyReady()
@@ -382,7 +394,7 @@ export function MapboxMemoryMap({
                 }}
             />
 
-            {showFallback && <FallbackMemoryMap frameRef={fallbackRef} />}
+            {showFallback && <FallbackMemoryMap frameRef={fallbackRef} viewBox={fallback?.viewBox} />}
 
             {locatedMemories.length === 0 && <MapPlaceholder text="No EXIF GPS memories yet" />}
 
