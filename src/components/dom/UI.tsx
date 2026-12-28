@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useStore } from '@/store'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, Pencil, Check } from 'lucide-react'
@@ -9,10 +9,12 @@ import { ArrowLeft, Pencil, Check } from 'lucide-react'
 export function UI() {
     const { viewMode, activeMemoryId, memories, set, updateMemory } = useStore((s) => s)
     const router = useRouter()
+    const fromGarden = useSearchParams().get('from') === 'garden'
     const activeMemory = memories.find((m) => m.id === activeMemoryId)
 
     // 编辑状态
-    const [editing, setEditing] = useState(false)
+    const [editingId, setEditingId] = useState<string | null>(null)
+    const editing = editingId !== null && editingId === activeMemoryId
     const [editValue, setEditValue] = useState('')
     const inputRef = useRef<HTMLInputElement>(null)
 
@@ -20,7 +22,7 @@ export function UI() {
     const startEdit = () => {
         if (!activeMemory) return
         setEditValue(activeMemory.title)
-        setEditing(true)
+        setEditingId(activeMemoryId)
     }
 
     // 保存编辑
@@ -28,7 +30,7 @@ export function UI() {
         if (activeMemory && editValue.trim()) {
             updateMemory(activeMemory.id, { title: editValue.trim() })
         }
-        setEditing(false)
+        setEditingId(null)
     }
 
     // 编辑模式下自动聚焦
@@ -38,9 +40,6 @@ export function UI() {
             inputRef.current.select()
         }
     }, [editing])
-
-    // 切换 memory 时退出编辑
-    useEffect(() => { setEditing(false) }, [activeMemoryId])
 
     if (viewMode !== 'detail') return null
 
@@ -52,13 +51,13 @@ export function UI() {
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     onClick={() => {
-                        set({ viewMode: 'grid', activeMemoryId: null })
-                        router.push('/')
+                        set({ viewMode: fromGarden ? 'garden' : 'grid', activeMemoryId: null })
+                        router.push(fromGarden ? '/?view=garden&memory=' + encodeURIComponent(activeMemoryId ?? '') : '/')
                     }}
                     className="pointer-events-auto flex items-center gap-2 text-white/60 hover:text-white transition-colors bg-white/5 px-4 py-2 rounded-full backdrop-blur-sm border border-white/10 hover:bg-white/10"
                 >
                     <ArrowLeft size={16} />
-                    <span className="text-sm tracking-wider">Gallery</span>
+                    <span className="text-sm tracking-wider">{fromGarden ? 'Garden' : 'Gallery'}</span>
                 </motion.button>
             </div>
 
@@ -81,7 +80,7 @@ export function UI() {
                                             onChange={(e) => setEditValue(e.target.value)}
                                             onKeyDown={(e) => {
                                                 if (e.key === 'Enter') commitEdit()
-                                                if (e.key === 'Escape') setEditing(false)
+                                                if (e.key === 'Escape') setEditingId(null)
                                             }}
                                             onBlur={commitEdit}
                                             className="bg-transparent border-b border-white/30 focus:border-white/70 outline-none text-2xl text-white font-thin tracking-wide text-center transition-colors duration-300 min-w-[120px]"

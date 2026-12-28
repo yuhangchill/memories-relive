@@ -23,6 +23,7 @@ interface AppState {
     // 从 API 加载的 memories 数据
     memories: MemoryWithTraces[]
     memoriesLoading: boolean
+    memoriesError: boolean
 
     // Generation state
     generating: boolean
@@ -79,6 +80,7 @@ export const useStore = create<AppState>((set, get) => ({
 
     memories: [],
     memoriesLoading: false,
+    memoriesError: false,
 
     generating: false,
     generatingProgress: '',
@@ -114,7 +116,8 @@ export const useStore = create<AppState>((set, get) => ({
 
     // 从 API 获取所有 memories
     fetchMemories: async () => {
-        set({ memoriesLoading: true })
+        if (get().memoriesLoading) return
+        set({ memoriesLoading: true, memoriesError: false })
         try {
             const res = await fetch('/api/memories')
             if (!res.ok) throw new Error(`API 错误: ${res.status}`)
@@ -122,7 +125,7 @@ export const useStore = create<AppState>((set, get) => ({
             set({ memories: data, memoriesLoading: false })
         } catch (err) {
             console.error('fetchMemories 失败:', err)
-            set({ memoriesLoading: false })
+            set({ memoriesLoading: false, memoriesError: true })
         }
     },
 

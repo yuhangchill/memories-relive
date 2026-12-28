@@ -2,13 +2,14 @@
 
 import { useRef, useEffect, type RefObject } from 'react'
 import * as THREE from 'three'
-import { Canvas, useLoader } from '@react-three/fiber'
+import { Canvas, useThree, useLoader } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { EffectComposer, Vignette, ChromaticAberration, TiltShift, Bloom } from '@react-three/postprocessing'
 import { BlendFunction } from 'postprocessing'
 import { Suspense, Component, type ReactNode } from 'react'
 import { PLYLoader } from 'three-stdlib'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { scanBounds, tilt } from '@/lib/garden'
 import { useStore } from '@/store'
 import { PointCloud } from './PointCloud'
 import { HighlightPointCloud } from './HighlightPointCloud'
@@ -40,16 +41,14 @@ function getHlUrl(baseUrl: string): string {
     return [...parts, `hl-${filename}`].join('/')
 }
 
-/**
- * Syncs OrbitControls.target to either [0,0,0] or the model's bounding-box center.
- * Does NOT move the model — only changes where the camera looks/orbits around.
- */
+/** Frame each scan without moving its trace anchors. */
 function OrbitTargetSync({ url, controlsRef }: {
     url: string
     controlsRef: RefObject<OrbitControlsImpl | null>
 }) {
     const geometry = useLoader(PLYLoader, url)
     const orbitTarget = useStore((s) => s.orbitTarget)
+    const aspect = useThree(s => s.size.width / Math.max(1, s.size.height))
 
     useEffect(() => {
         const controls = controlsRef.current
@@ -58,28 +57,26 @@ function OrbitTargetSync({ url, controlsRef }: {
         if (orbitTarget === 'origin') {
             controls.target.set(0, 0, 0)
         } else {
-            const posAttr = geometry.getAttribute('position')
-            if (posAttr) {
-                const geo = new THREE.BufferGeometry()
-                geo.setAttribute('position', posAttr)
-                geo.computeBoundingBox()
-                const box = geo.boundingBox!
-                const cx = (box.min.x + box.max.x) / 2
-                const cy = (box.min.y + box.max.y) / 2
-                const cz = (box.min.z + box.max.z) / 2
-                controls.target.set(cx, cy, cz)
-                geo.dispose()
-            }
+            const { center, extent } = scanBounds(geometry.getAttribute('position'))
+            const axis = new THREE.Vector3(1, 0, 0)
+            controls.target.set(...center).applyAxisAngle(axis, -tilt)
+            const height = Math.max(extent[0] / Math.max(aspect, 0.1), extent[1])
+            const distance = extent[2] + 1.18 * height / Math.tan(THREE.MathUtils.degToRad(25))
+            controls.object.position.set(0, 0, Math.max(0.5, distance))
+                .applyAxisAngle(axis, -tilt).add(controls.target)
         }
         controls.update()
-    }, [geometry, orbitTarget, controlsRef])
+    }, [geometry, orbitTarget, controlsRef, aspect])
 
     return null
 }
 
 function SceneContent() {
-    const { activeMemoryId, memories } = useStore((s) => s)
+    const activeMemoryId = useStore(s => s.activeMemoryId)
+    const memories = useStore(s => s.memories)
     const postFxEnabled = useStore((s) => s.postFxEnabled)
+    const floatTargets = useThree(s => s.gl.extensions.has('EXT_color_buffer_float') ||
+        s.gl.extensions.has('EXT_color_buffer_half_float'))
     const vignetteEnabled = useStore((s) => s.vignetteEnabled)
     const vignetteIntensity = useStore((s) => s.vignetteIntensity)
     const chromaticEnabled = useStore((s) => s.chromaticEnabled)
@@ -89,11 +86,11 @@ function SceneContent() {
     const activeMemory = memories.find((m) => m.id === activeMemoryId)
     const controlsRef = useRef<OrbitControlsImpl | null>(null)
 
-    const modelUrl = activeMemory?.model_web_url || activeMemory?.model_url || null
+    const modelUrl = activeMemory?.model_web_url || activeMemory?.model_url || activeMemory?.model_full_url || activeMemory?.model_garden_url || null
     if (!activeMemory || !modelUrl) return null
 
     const hlUrl = getHlUrl(modelUrl)
-    const hasBackendWebSample = Boolean(activeMemory.model_web_url)
+    const hasBackendWebSample = modelUrl === activeMemory.model_web_url || modelUrl === activeMemory.model_garden_url
     const shouldLoadHighlight = Boolean(activeMemory.traces?.length)
 
     return (
@@ -116,8 +113,9 @@ function SceneContent() {
                     forceDir={t.expand_dir as 'up' | 'down' | undefined}
                 />
             ))}
-            {postFxEnabled && (
-                <EffectComposer>
+            {/* Multisampled half-float targets can fail even with WebGL2. */}
+            {postFxEnabled && floatTargets && (
+                <EffectComposer multisampling={0}>
                     {/* Bloom only catches near-fully-saturated pixels (the */}
                     {/* highlight shader clips to ~1.0 by design); base */}
                     {/* model stays <= 1.0 after color management, so it's untouched. */}

@@ -94,11 +94,11 @@ export function HighlightPointCloud({
     return (
         <group position={position}>
             <points
+                geometry={processedGeometry}
                 scale={scale}
                 renderOrder={1}
             >
-                <primitive object={processedGeometry} />
-                {/* @ts-ignore */}
+                {/* @ts-expect-error Custom shader material is registered at runtime. */}
                 <highlightShaderMaterial
                     ref={materialRef}
                     transparent

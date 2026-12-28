@@ -20,7 +20,7 @@ interface PointCloudProps {
 
 export function PointCloud({
     url,
-    traceIndices = [],
+    traceIndices,
     position = [0, 0, 0],
     scale = 1,
     opacity = 1,
@@ -85,7 +85,7 @@ export function PointCloud({
         // Trace mask
         const count = geo.getAttribute('position').count
         const traceMask = new Float32Array(count)
-        if (traceIndices.length > 0) {
+        if (traceIndices?.length) {
             for (const idx of traceIndices) {
                 if (idx < count) traceMask[idx] = 1
             }
@@ -125,12 +125,12 @@ export function PointCloud({
     return (
         <group position={position}>
             <points
+                geometry={processedGeometry}
                 scale={scale}
                 onClick={onClick}
                 onPointerOver={onClick ? () => { document.body.style.cursor = 'pointer' } : undefined}
                 onPointerOut={onClick ? () => { document.body.style.cursor = 'auto' } : undefined}
             >
-                <primitive object={processedGeometry} />
                 {/* @ts-expect-error Custom shader material is registered at runtime. */}
                 <memoryShaderMaterial
                     ref={materialRef}

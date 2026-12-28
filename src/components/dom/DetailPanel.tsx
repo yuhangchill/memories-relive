@@ -16,7 +16,9 @@ export function DetailPanel() {
     const { viewMode, activeMemoryId, memories } = useStore((s) => s)
     const activeMemory = memories.find((m) => m.id === activeMemoryId)
     const activeMemoryList = useMemo(() => activeMemory ? [activeMemory] : [], [activeMemory])
-    const [expanded, setExpanded] = useState(true)
+    const [expanded, setExpanded] = useState(() =>
+        typeof window === 'undefined' || !window.matchMedia('(max-width: 640px)').matches
+    )
 
     if (viewMode !== 'detail' || !activeMemory) return null
 
@@ -70,7 +72,7 @@ export function DetailPanel() {
                     title="Show details"
                 >
                     <Info size={14} strokeWidth={1.8} />
-                    <span className="text-[12px] font-medium tracking-wide">
+                    <span className="max-w-[35vw] truncate text-[12px] font-medium tracking-wide">
                         {activeMemory.title}
                     </span>
                 </motion.button>
@@ -89,7 +91,7 @@ export function DetailPanel() {
                         top: '20px',
                         right: '20px',
                         bottom: '20px',
-                        width: '320px',
+                        width: 'min(320px, calc(100vw - 40px))',
                         borderRadius: '20px',
                         background: 'rgba(22, 22, 22, 0.62)',
                         backdropFilter: 'blur(60px) saturate(1.8)',

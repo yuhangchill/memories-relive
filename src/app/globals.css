@@ -108,6 +108,11 @@ body {
     0 -10px 24px rgba(0, 0, 0, 0.24);
 }
 
+.archive-tab[data-view="garden"][data-active="true"] {
+  color: #f7e77d;
+  border-top-color: currentColor;
+}
+
 .archive-tab[data-active="true"]::before,
 .archive-tab[data-active="true"]::after {
   position: absolute;
@@ -235,4 +240,12 @@ body {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
   font-size: 10px;
   backdrop-filter: blur(24px) saturate(1.4);
+}
+
+@media (max-width: 520px) {
+  .archive-tab {
+    gap: 5px;
+    padding-inline: clamp(6px, 2.4vw, 12px);
+    font-size: 13px;
+  }
 }

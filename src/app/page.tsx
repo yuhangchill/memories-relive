@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import dynamic from 'next/dynamic'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useStore } from '@/store'
 import { Gallery } from '@/components/dom/Gallery'
 import { MapboxMemoryMap } from '@/components/dom/MapboxMemoryMap'
@@ -25,6 +25,11 @@ const HOME_TABS: Array<{
 ]
 
 export default function Home() {
+  return <Suspense fallback={<main className="h-dvh bg-[#0a0a0a]" />}><Archive /></Suspense>
+}
+
+function Archive() {
+  const params = useSearchParams()
   const { viewMode, memories, fetchMemories, set } = useStore((s) => s)
   const router = useRouter()
 
@@ -32,10 +37,20 @@ export default function Home() {
     if (memories.length === 0) fetchMemories()
   }, [memories.length, fetchMemories])
 
-  const activeHomeView: HomeViewMode = viewMode === 'detail' ? 'grid' : viewMode
+  const activeHomeView: HomeViewMode = params.get('view') === 'garden' ? 'garden'
+    : viewMode === 'detail' || viewMode === 'garden' ? 'grid' : viewMode
+
+  function changeTab(id: HomeViewMode) {
+    const url = new URL(window.location.href)
+    if (id === 'garden') url.searchParams.set('view', 'garden')
+    else url.searchParams.delete('view')
+    url.searchParams.delete('memory')
+    window.history.replaceState(null, '', url)
+    set({ viewMode: id })
+  }
 
   return (
-    <main className="h-screen w-full bg-[#0a0a0a] text-white flex flex-col overflow-hidden">
+    <main className="h-dvh w-full bg-[#0a0a0a] text-white flex flex-col overflow-hidden">
       <header className="z-40 bg-[#0a0a0a]/85 px-6 pt-5 backdrop-blur-md sm:px-8">
         <h1
           className="text-3xl text-white/90"
@@ -52,8 +67,9 @@ export default function Home() {
                 key={id}
                 type="button"
                 data-active={active}
+                data-view={id}
                 aria-pressed={active}
-                onClick={() => set({ viewMode: id })}
+                onClick={() => changeTab(id)}
                 className="archive-tab"
               >
                 {Icon && <Icon size={15} strokeWidth={1.7} aria-hidden="true" />}
@@ -88,7 +104,19 @@ export default function Home() {
               transition={{ duration: 0.6 }}
               className="absolute inset-0 z-10"
             >
-              <GardenScene />
+              <GardenScene
+                focus={params.get('memory')}
+                onFocus={id => {
+                  const url = new URL(window.location.href)
+                  if (id) url.searchParams.set('memory', id)
+                  else url.searchParams.delete('memory')
+                  window.history.replaceState(null, '', url)
+                }}
+                onOpen={id => {
+                  set({ activeMemoryId: id })
+                  router.push(`/${encodeURIComponent(id)}?from=garden`)
+                }}
+              />
             </motion.div>
           )}
 
