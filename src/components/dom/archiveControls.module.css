@@ -1,18 +1,20 @@
-/* A single shape and touch target for archive actions, over tiles or a live scan. */
+/* The same stationary controls float over the archive and detail views. */
 .button {
+    --size: 40px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
     flex: none;
-    min-width: 44px;
-    height: 44px;
-    padding-inline: 20px;
-    border: 0;
+    min-width: var(--size);
+    height: var(--size);
+    padding-inline: 16px;
     border-radius: 999px;
-    background-color: #171717ed;
-    color: #e4e4e4;
-    box-shadow: inset 0 0 0 1px #ffffff1f, 0 3px 12px #0002;
+    background-color: #171717c9;
+    color: #c9c9c9;
+    border: 1px solid #ffffff1a;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
     font: 500 14px/20px var(--font-space-grotesk), sans-serif;
     white-space: nowrap;
     cursor: pointer;
@@ -20,29 +22,27 @@
     user-select: none;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 290ms cubic-bezier(.2,.88,.25,1),
-        background-color 180ms, color 180ms, box-shadow 180ms, opacity 180ms;
+    transition: background-color 160ms, color 160ms, border-color 160ms, opacity 160ms;
 }
 
 .button svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     stroke-width: 1.75;
     flex: none;
 }
 
-.button[data-kind=icon] {
-    width: 44px;
-    padding: 0;
+.button[data-kind=icon], .button[data-kind=bare] { width: var(--size); padding: 0; }
+
+.button[data-kind=primary], .button[data-kind=bare] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: transparent;
 }
 
-.button[data-kind=primary] {
-    color: #0a0a0a;
-    background-color: var(--archive-ink);
-    box-shadow: 0 6px 18px #0004;
-}
-
-.button:disabled { cursor: wait; opacity: .48; }
+.button[data-kind=primary] { color: #0a0a0a; background-color: var(--archive-ink); }
+.button[data-kind=bare] { background-color: transparent; }
+.button:disabled { cursor: not-allowed; opacity: .48; }
 
 .button:focus-visible, .drop:focus-visible {
     outline: 2px solid var(--archive-ink);
@@ -50,22 +50,16 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .button:enabled:hover {
-        background-color: #262626;
-        color: var(--archive-ink);
-        box-shadow: inset 0 0 0 1px #ffffff30, 0 5px 14px #0004;
-        transform: translateY(-1px) scale(1.025);
-    }
-    .button[data-kind=primary]:enabled:hover {
-        background-color: color-mix(in srgb, var(--archive-ink), white 37%);
-        color: #0a0a0a;
-        box-shadow: 0 8px 20px #0005;
-    }
+    .button:enabled:hover { background-color: #2a2a2ad9; color: white; border-color: #ffffff2b; }
+    .button[data-kind=primary]:enabled:hover { background-color: white; color: #0a0a0a; }
+    .button[data-kind=bare]:enabled:hover { background-color: #ffffff0d; border-color: transparent; }
 }
 
-.button:enabled:active {
-    transform: scale(.958);
-    transition-duration: 80ms;
+.button:enabled:active { background-color: #373737; color: white; transition-duration: 60ms; }
+.button[data-kind=primary]:enabled:active { background-color: #cecece; color: #0a0a0a; }
+
+@media (pointer: coarse) {
+    .button { --size: 44px; }
 }
 
 .save {
@@ -123,6 +117,5 @@
 @media (prefers-reduced-motion: reduce) {
     .button, .button:enabled:hover, .button:enabled:active, .drop {
         transition: none;
-        transform: none;
     }
 }

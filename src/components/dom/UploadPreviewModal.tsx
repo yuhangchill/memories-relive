@@ -6,6 +6,7 @@ import { Canvas, useLoader } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { PLYLoader } from 'three-stdlib'
 import * as THREE from 'three'
+import { ArchiveButton } from './ArchiveButton'
 import { useStore, type PendingMemory } from '@/store'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Loader2 } from 'lucide-react'
@@ -61,7 +62,8 @@ interface UploadPreviewModalProps {
 }
 
 export function UploadPreviewModal({ pending, onClose }: UploadPreviewModalProps) {
-    const { confirmMemory, discardPendingMemory } = useStore((s) => s)
+    const confirmMemory = useStore(s => s.confirmMemory)
+    const discardPendingMemory = useStore(s => s.discardPendingMemory)
     const router = useRouter()
     const [title, setTitle] = useState(pending.title)
     const [creatorName, setCreatorName] = useState('')
@@ -218,28 +220,8 @@ export function UploadPreviewModal({ pending, onClose }: UploadPreviewModalProps
                         className="flex-shrink-0 flex items-center justify-between px-6 py-4"
                         style={{ borderTop: '0.5px solid rgba(255,255,255,0.06)' }}
                     >
-                        <button
-                            onClick={handleCancel}
-                            disabled={saving}
-                            className="text-[12px] text-white/40 hover:text-white/70 transition-colors duration-200 cursor-pointer px-3 py-1.5"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            onClick={handleConfirm}
-                            disabled={saving || !title.trim()}
-                            className="flex items-center gap-2 px-5 py-2 rounded-xl text-[12px] font-semibold tracking-wide
-                                transition-all duration-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            style={{
-                                background: saving
-                                    ? 'rgba(59,130,246,0.3)'
-                                    : 'rgba(59,130,246,0.85)',
-                                color: 'rgba(255,255,255,0.95)',
-                                boxShadow: saving
-                                    ? 'none'
-                                    : '0 4px 16px rgba(59,130,246,0.25), inset 0 0.5px 0 rgba(255,255,255,0.15)',
-                            }}
-                        >
+                        <ArchiveButton onClick={handleCancel} disabled={saving}>Cancel</ArchiveButton>
+                        <ArchiveButton kind="primary" onClick={handleConfirm} disabled={saving || !title.trim()}>
                             {saving ? (
                                 <>
                                     <Loader2 size={14} className="animate-spin" />
@@ -248,7 +230,7 @@ export function UploadPreviewModal({ pending, onClose }: UploadPreviewModalProps
                             ) : (
                                 'Upload'
                             )}
-                        </button>
+                        </ArchiveButton>
                     </div>
                 </motion.div>
             </motion.div>

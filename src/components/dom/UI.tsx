@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { ArchiveButton } from './ArchiveButton'
 import { useStore } from '@/store'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, Pencil, Check } from 'lucide-react'
@@ -47,18 +48,15 @@ export function UI() {
         <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-8 z-10">
             {/* 顶部 – 返回按钮 */}
             <div className="flex justify-start items-start">
-                <motion.button
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
+                <ArchiveButton
                     onClick={() => {
                         set({ viewMode: fromGarden ? 'garden' : 'grid', activeMemoryId: null })
                         router.push(fromGarden ? '/?view=garden&memory=' + encodeURIComponent(activeMemoryId ?? '') : '/')
                     }}
-                    className="pointer-events-auto flex items-center gap-2 text-white/60 hover:text-white transition-colors bg-white/5 px-4 py-2 rounded-full backdrop-blur-sm border border-white/10 hover:bg-white/10"
                 >
                     <ArrowLeft size={16} />
-                    <span className="text-sm tracking-wider">{fromGarden ? 'Garden' : 'Gallery'}</span>
-                </motion.button>
+                    <span>{fromGarden ? 'Garden' : 'Gallery'}</span>
+                </ArchiveButton>
             </div>
 
             {/* 底部 – 物品名称（可编辑） */}

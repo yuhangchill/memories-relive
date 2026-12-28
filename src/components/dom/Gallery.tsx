@@ -1,6 +1,7 @@
 'use client'
 
 import { memo, useRef, useState, useEffect, useCallback } from 'react'
+import { ArchiveButton } from './ArchiveButton'
 import { MemoryImage } from './MemoryImage'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/store'
@@ -156,12 +157,11 @@ export function Gallery({ active }: { active: boolean }) {
                                 {generating ? 'Generating...' : 'Upload Photo'}
                             </h3>
                             {!generating && (
-                                <button
-                                    onClick={closePopover}
-                                    className={controls.button} data-kind="icon" aria-label="Close upload"
+                                <ArchiveButton kind="icon"
+                                    onClick={closePopover} aria-label="Close upload"
                                 >
                                     <X />
-                                </button>
+                                </ArchiveButton>
                             )}
                         </div>
 
@@ -188,7 +188,7 @@ export function Gallery({ active }: { active: boolean }) {
                                 >
                                     <Upload size={24} strokeWidth={1.5} />
                                     <span className="text-xs">Drag or click to select</span>
-                                    <span className="text-[11px] text-white/55">JPG, PNG, WEBP, HEIC</span>
+                                    <span className="text-[11px] text-white/55">JPEG, PNG, WebP, HEIC, HEIF, AVIF</span>
                                 </button>
 
                                 <input
@@ -216,7 +216,7 @@ export function Gallery({ active }: { active: boolean }) {
                 )}
 
                 {/* Button */}
-                <button
+                <ArchiveButton kind="primary"
                     onClick={() => {
                         if (uploadOpen) {
                             closePopover()
@@ -226,8 +226,6 @@ export function Gallery({ active }: { active: boolean }) {
                     }}
                     disabled={generating}
                     aria-expanded={uploadOpen}
-                    className={controls.button}
-                    data-kind="primary"
                 >
                     {generating ? (
                         <>
@@ -240,7 +238,7 @@ export function Gallery({ active }: { active: boolean }) {
                             <span>Save Memory</span>
                         </>
                     )}
-                </button>
+                </ArchiveButton>
             </div>
 
             {/* Click-away backdrop for popover */}
