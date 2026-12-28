@@ -14,7 +14,7 @@ import { FileText, Image as ImageIcon, MapPin, Clock, Info } from 'lucide-react'
  * Collapsed state: small pill in the top-right corner.
  * Expanded state: grows vertically to near-full page height.
  */
-export function DetailPanel() {
+export function DetailPanel({ settled = true }: { settled?: boolean }) {
     const viewMode = useStore(s => s.viewMode)
     const activeMemory = useStore(s => s.memories.find(m => m.id === s.activeMemoryId))
     const activeMemoryList = useMemo(() => activeMemory ? [activeMemory] : [], [activeMemory])
@@ -177,7 +177,9 @@ export function DetailPanel() {
 
                         {/* Location */}
                         <Section icon={<MapPin size={13} />} title="Location">
-                            {hasPhotoLocation ? (
+                            {hasPhotoLocation && !settled ? (
+                                <div className="h-[170px] rounded-xl bg-white/5" />
+                            ) : hasPhotoLocation ? (
                                 <MapboxMemoryMap
                                     memories={activeMemoryList}
                                     variant="detail"

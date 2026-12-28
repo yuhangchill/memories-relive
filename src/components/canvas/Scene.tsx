@@ -2,7 +2,7 @@
 
 import { Component, Suspense, useRef, useState, useEffect, useLayoutEffect, type ReactNode, type RefObject } from 'react'
 import * as THREE from 'three'
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { EffectComposer, Vignette, ChromaticAberration, TiltShift, Bloom } from '@react-three/postprocessing'
 import { BlendFunction } from 'postprocessing'
@@ -71,13 +71,18 @@ function OrbitTargetSync({ bounds, controlsRef }: {
     return null
 }
 
-type SceneProps = { onReady?: () => void; onError?: () => void }
+type SceneProps = { paused?: boolean; onReady?: () => void; onError?: () => void }
 type ModelProps = SceneProps & { memory: MemoryWithTraces; url: string; mask?: string }
 
-function SceneContent({ memory, url, scan, highlight, onReady }: ModelProps & {
+function SceneContent({ memory, url, scan, highlight, onReady, paused }: ModelProps & {
     scan: DetailScan
     highlight?: DetailScan | null
 }) {
+    // The compositor can crossfade a single framed draw. Avoid running the
+    // full post-processing chain underneath it until the viewer settles.
+    const invalidate = useThree(s => s.invalidate)
+    useEffect(() => { if (!paused) invalidate() }, [paused, invalidate])
+    useFrame(() => { if (!paused) invalidate() })
     const postFxEnabled = useStore((s) => s.postFxEnabled)
     const floatTargets = useThree(s => s.gl.extensions.has('EXT_color_buffer_float') ||
         s.gl.extensions.has('EXT_color_buffer_half_float'))
@@ -179,7 +184,7 @@ function Model(props: ModelProps) {
         <Canvas
             ref={canvas}
             flat
-            frameloop={scan ? 'always' : 'demand'}
+            frameloop="demand"
             camera={{ position: [0, 0, 15], fov: 50, near: 0.1, far: 1000 }}
             style={{ background: '#0a0a0a' }}
             dpr={[1, 2]}

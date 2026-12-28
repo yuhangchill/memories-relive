@@ -1,23 +1,21 @@
 'use client'
 
 import { memo, useRef, useState, useEffect, useCallback } from 'react'
-import { ArchiveButton } from './ArchiveButton'
-import { MemoryImage } from './MemoryImage'
-import { useRouter } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import { useStore } from '@/store'
 import gsap from 'gsap'
 import { Upload, X, Loader2, AlertCircle } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import dynamic from 'next/dynamic'
+import { ArchiveButton } from './ArchiveButton'
+import { MemoryImage } from './MemoryImage'
 import controls from './archiveControls.module.css'
 
 const UploadPreviewModal = dynamic(() => import('./UploadPreviewModal').then(m => m.UploadPreviewModal), { ssr: false })
+type OpenProps = { onOpen: (id: string) => void }
 
 // Keep the card tree stable while tabs animate and upload progress changes.
-const MemoryTiles = memo(function MemoryTiles() {
-    const router = useRouter()
+const MemoryTiles = memo(function MemoryTiles({ onOpen }: OpenProps) {
     const memories = useStore(s => s.memories)
-    const set = useStore(s => s.set)
     return (
         <div data-grid-scroll className="h-full bg-[#0a0a0a] overflow-y-auto px-8 pt-10 pb-24">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
@@ -26,10 +24,7 @@ const MemoryTiles = memo(function MemoryTiles() {
                         key={mem.id}
                         data-memory-id={mem.id}
                         style={{ animationDelay: Math.min(index, 6) * 28 + 'ms' }}
-                        onClick={() => {
-                            set({ activeMemoryId: mem.id })
-                            router.push(`/${encodeURIComponent(mem.id)}`)
-                        }}
+                        onClick={() => onOpen(mem.id)}
                         className="tile group relative aspect-[4/3] overflow-hidden rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-colors duration-500 cursor-pointer text-left"
                     >
                         <MemoryImage variant="grid"
@@ -64,7 +59,7 @@ const MemoryTiles = memo(function MemoryTiles() {
     )
 })
 
-export function Gallery({ active }: { active: boolean }) {
+export function Gallery({ active, onOpen }: OpenProps & { active: boolean }) {
     const generating = useStore(s => s.generating)
     const generatingProgress = useStore(s => s.generatingProgress)
     const generateMemory = useStore(s => s.generateMemory)
@@ -142,7 +137,7 @@ export function Gallery({ active }: { active: boolean }) {
 
     return (
         <div className="relative h-full">
-            <MemoryTiles />
+            <MemoryTiles onOpen={onOpen} />
 
             {/* Save Memory FAB + Popover */}
             <div className={controls.save} onKeyDown={event => {

@@ -201,6 +201,66 @@
     }
 }
 
+.viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: #0a0a0a;
+    color: white;
+    overflow: hidden;
+    outline: none;
+}
+
+.detailScene, .photoFallback {
+    position: absolute;
+    inset: 0;
+}
+
+.photoFallback {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 16px;
+    font-size: 14px;
+    color: #aaa;
+}
+
+.photoFallback img {
+    max-height: 66dvh;
+    max-width: 90%;
+    object-fit: contain;
+}
+
+/* Keep the origin visible during short opens. Offer a way back on slow links. */
+.opening {
+    position: fixed;
+    left: 50%;
+    bottom: max(84px, calc(68px + env(safe-area-inset-bottom)));
+    transform: translateX(-50%);
+    z-index: 61;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    white-space: nowrap;
+    padding: 6px 6px 6px 18px;
+    border-radius: 100px;
+    background: #171717ef;
+    border: 1px solid #ffffff1a;
+    font: 500 14px/20px var(--font-space-grotesk), sans-serif;
+    color: #eee;
+    animation: showOpening 150ms ease 260ms backwards;
+}
+.opening:not(:has(button)) { padding: 14px 18px; }
+@keyframes showOpening { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+    .detailScene {
+        transform: scale(.978);
+        transition: transform 540ms cubic-bezier(.23,.66,.21,1);
+    }
+    .detailScene[data-drawn=true] { transform: none; }
+}
+
 .waiting {
     position: absolute;
     top: 50%;
