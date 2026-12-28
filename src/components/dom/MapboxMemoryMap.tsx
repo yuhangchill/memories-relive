@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { MemoryImage } from './MemoryImage'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUpRight, X, ZoomIn } from 'lucide-react'
 import type mapboxgl from 'mapbox-gl'
 import type { MemoryWithTraces } from '@/db'
-import { locationKey, photoLocation, placePreview } from '@/lib/spatial'
+import { groupBounds, groupPins, locationKey, photoLocation, placePreview } from '@/lib/spatial'
+import { MemoryImage } from './MemoryImage'
 
 const MAPBOX_TOKEN =
     process.env.NEXT_PUBLIC_MAPBOX_TOKEN ||
@@ -17,6 +18,8 @@ interface MapboxMemoryMapProps {
     memories: MemoryWithTraces[]
     variant: MapVariant
     activeMemoryId?: string | null
+    active?: boolean
+    onReady?: () => void
     className?: string
     onSelectMemory?: (id: string) => void
 }
@@ -30,28 +33,31 @@ interface LocatedMemory {
 }
 
 interface Preview {
-    memory: LocatedMemory
+    members: LocatedMemory[]
     anchor: HTMLElement
+    expanded: boolean
+    bounds?: ReturnType<typeof groupBounds>
 }
 
 export function MapboxMemoryMap({
     memories,
     variant,
     activeMemoryId,
+    active = true,
+    onReady,
     className = '',
     onSelectMemory,
 }: MapboxMemoryMapProps) {
     const containerRef = useRef<HTMLDivElement>(null)
     const mapRef = useRef<mapboxgl.Map | null>(null)
     const mapboxRef = useRef<typeof mapboxgl | null>(null)
-    const markersRef = useRef<mapboxgl.Marker[]>([])
-    const locatedMemoriesRef = useRef<LocatedMemory[]>([])
-    const framed = useRef<string | null>(null)
+    const fallbackRef = useRef<HTMLDivElement>(null)
+    const framed = useRef<{ key: string; width: number; height: number; manual: boolean } | null>(null)
     const tooltipRef = useRef<HTMLDivElement>(null)
     const [mapLoaded, setMapLoaded] = useState(false)
-    const [mapError, setMapError] = useState<string | null>(null)
     const [showFallback, setShowFallback] = useState(false)
-    const [hovered, setHovered] = useState<Preview | null>(null)
+    const [preview, setPreview] = useState<Preview | null>(null)
+    const notifyReady = useEffectEvent(() => onReady?.())
     const selectMemory = useEffectEvent((id: string) => onSelectMemory?.(id))
 
     const locatedMemories = useMemo(
@@ -71,18 +77,48 @@ export function MapboxMemoryMap({
         [memories]
     )
 
+    // Reframe on a size change only while the visitor is still looking at
+    // the overview. Tab visits and title edits leave the camera alone.
+    const framePhotos = useEffectEvent((map: mapboxgl.Map) => {
+        const key = locationKey(locatedMemories)
+        const { clientWidth: width, clientHeight: height } = map.getContainer()
+        const prev = framed.current
+        if (prev?.key === key && (prev.manual || (width === prev.width && height === prev.height))) return
+        framed.current = { key, width, height, manual: false }
+        const first = locatedMemories[0]
+        if (!first) return
+        const bounds = groupBounds(locatedMemories)
+        if (bounds) {
+            map.fitBounds(bounds, {
+                padding: mapPadding(map, variant === 'spatial' ? 84 : 34),
+                maxZoom: variant === 'spatial' ? 12 : 10.5,
+                duration: 0,
+                retainPadding: false,
+            })
+        } else {
+            map.jumpTo({
+                center: [first.longitude, first.latitude],
+                zoom: 11.35,
+            })
+        }
+    })
+
     useEffect(() => {
-        locatedMemoriesRef.current = locatedMemories
+        if (mapRef.current) framePhotos(mapRef.current)
     }, [locatedMemories])
 
-    // Mapbox chooses which copy of a marker is visible after a world wrap.
-    // Read that same anchor after the map has positioned it for each render.
+    function closePreview() {
+        preview?.anchor.focus({ preventScroll: true })
+        setPreview(null)
+    }
+
+    // Read the rendered anchor so the card follows the same world copy as
+    // the dot. ResizeObserver also catches image and list size changes.
     useLayoutEffect(() => {
         const el = tooltipRef.current
         const container = containerRef.current
-        const map = mapRef.current
-        if (!el || !container || !hovered) return
-        const anchor = hovered.anchor
+        if (!el || !container || !preview) return
+        const { anchor, expanded } = preview
         const syncPreview = () => {
             const position = anchor.isConnected
                 ? placePreview(anchor.getBoundingClientRect(), container.getBoundingClientRect(), {
@@ -92,25 +128,50 @@ export function MapboxMemoryMap({
             if (position) el.style.transform = `translate3d(${position.left}px, ${position.top}px, 0)`
         }
         syncPreview()
-        map?.on('render', syncPreview)
         const resize = new ResizeObserver(syncPreview)
         resize.observe(container)
-        return () => {
-            map?.off('render', syncPreview)
-            resize.disconnect()
+        resize.observe(el)
+
+        function dismissOutside(event: Event) {
+            if (event.target instanceof Node && !anchor.contains(event.target) && !el?.contains(event.target)) {
+                setPreview(null)
+            }
         }
-    }, [hovered, mapLoaded])
+        function escape(event: KeyboardEvent) {
+            if (event.key !== 'Escape') return
+            if (expanded) anchor.focus({ preventScroll: true })
+            setPreview(null)
+        }
+        document.addEventListener('keydown', escape)
+        if (expanded) {
+            anchor.setAttribute('aria-expanded', 'true')
+            el.querySelector<HTMLButtonElement>('.memory-map-row')?.focus({ preventScroll: true })
+            document.addEventListener('pointerdown', dismissOutside, true)
+            document.addEventListener('focusin', dismissOutside)
+        }
+        return () => {
+            resize.disconnect()
+            if (expanded && anchor.hasAttribute('aria-expanded')) anchor.setAttribute('aria-expanded', 'false')
+            document.removeEventListener('keydown', escape)
+            document.removeEventListener('pointerdown', dismissOutside, true)
+            document.removeEventListener('focusin', dismissOutside)
+        }
+    }, [preview, active])
+
+    useEffect(() => {
+        if (!active) mapRef.current?.stop()
+        return () => setPreview(null)
+    }, [active])
 
     useEffect(() => {
         let disposed = false
         let resizeObserver: ResizeObserver | null = null
-        let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+        const fallbackTimer = setTimeout(() => setShowFallback(true), 3200)
 
         async function initializeMap() {
             if (!containerRef.current) return
 
             setMapLoaded(false)
-            setMapError(null)
             setShowFallback(false)
 
             try {
@@ -121,53 +182,46 @@ export function MapboxMemoryMap({
                 mapbox.accessToken = MAPBOX_TOKEN
                 mapboxRef.current = mapbox
 
-                const initialPoint = locatedMemoriesRef.current[0]
                 const map = new mapbox.Map({
                     container: containerRef.current,
                     style: MAPBOX_STYLE,
-                    center: initialPoint
-                        ? [initialPoint.longitude, initialPoint.latitude]
-                        : [-73.987, 40.748],
-                    zoom: variant === 'detail' ? 10.8 : 2.25,
-                    pitch: 0,
-                    bearing: 0,
+                    center: [0, 0],
+                    zoom: 2.25,
+                    ...(variant === 'spatial' ? { trackResize: false, projection: 'mercator' } : {}),
                     interactive: variant === 'spatial',
                     attributionControl: false,
                 })
 
                 mapRef.current = map
+                framePhotos(map)
                 if (variant === 'spatial') {
+                    map.on('movestart', event => {
+                        if (event.originalEvent && framed.current) framed.current.manual = true
+                    })
                     map.addControl(new mapbox.NavigationControl({ showCompass: false }), 'bottom-right')
                     map.addControl(new mapbox.AttributionControl({ compact: true }), 'bottom-left')
                 }
 
                 let styleReady = false
-                fallbackTimer = setTimeout(() => {
-                    if (!styleReady) {
-                        setShowFallback(true)
-                    }
-                }, 3200)
-
-                map.on('error', (event) => {
-                    if (!styleReady) {
-                        setMapError(event.error?.message || 'Map failed to load')
-                        setShowFallback(true)
-                    }
+                map.on('error', () => {
+                    if (!disposed && !styleReady) setShowFallback(true)
                 })
                 map.on('load', () => {
                     if (disposed) return
                     styleReady = true
-                    if (fallbackTimer) clearTimeout(fallbackTimer)
-                    setMapError(null)
+                    clearTimeout(fallbackTimer)
                     setShowFallback(false)
                     setMapLoaded(true)
                     map.resize()
                 })
 
-                resizeObserver = new ResizeObserver(() => map.resize())
+                resizeObserver = new ResizeObserver(() => {
+                    map.resize()
+                    if (variant === 'spatial') framePhotos(map)
+                })
                 resizeObserver.observe(containerRef.current)
-            } catch (error) {
-                setMapError(error instanceof Error ? error.message : 'Map failed to load')
+            } catch {
+                if (!disposed) setShowFallback(true)
             }
         }
 
@@ -175,10 +229,8 @@ export function MapboxMemoryMap({
 
         return () => {
             disposed = true
-            if (fallbackTimer) clearTimeout(fallbackTimer)
+            clearTimeout(fallbackTimer)
             resizeObserver?.disconnect()
-            markersRef.current.forEach((marker) => marker.remove())
-            markersRef.current = []
             mapRef.current?.remove()
             mapRef.current = null
             mapboxRef.current = null
@@ -187,80 +239,142 @@ export function MapboxMemoryMap({
     }, [variant])
 
     useEffect(() => {
-        const map = mapRef.current
+        const frame = fallbackRef.current
+        const map = mapLoaded && !showFallback ? mapRef.current : null
         const mapbox = mapboxRef.current
-        if (!mapLoaded || !map || !mapbox) return
+        if (!frame && (!map || !mapbox)) return
 
-        markersRef.current.forEach((marker) => marker.remove())
-        markersRef.current = []
-
+        // Keep native Mapbox markers mounted while zooming. The same input
+        // handlers serve the static map when WebGL or the basemap is unavailable.
+        const pins = new Map<LocatedMemory, { anchor: HTMLElement; marker?: mapboxgl.Marker }>()
+        let groups = new Map<LocatedMemory, LocatedMemory[]>()
+        const origin = map && variant === 'spatial' ? map.getCenter().lng : null
         for (const memory of locatedMemories) {
-            const isActive = variant === 'spatial' && memory.id === activeMemoryId
-            const markerEl = document.createElement(variant === 'spatial' ? 'button' : 'div')
-            markerEl.className = 'memory-map-marker'
-            markerEl.dataset.active = String(isActive)
-            markerEl.setAttribute('aria-label', memory.title)
-
+            const anchor: HTMLElement = document.createElement(variant === 'spatial' ? 'button' : 'div')
+            anchor.className = 'memory-map-marker'
+            anchor.setAttribute('aria-label', memory.title)
             if (variant === 'spatial') {
                 // Mapbox otherwise assigns role="img" even to a native button.
-                markerEl.setAttribute('role', 'button')
-                markerEl.setAttribute('type', 'button')
-                const show = () => setHovered({ memory, anchor: markerEl })
-                const hide = () => setHovered(null)
-                markerEl.addEventListener('mouseenter', show)
-                markerEl.addEventListener('mouseleave', hide)
-                markerEl.addEventListener('focus', show)
-                markerEl.addEventListener('blur', hide)
-                markerEl.addEventListener('click', () => selectMemory(memory.id))
+                anchor.setAttribute('role', 'button')
+                anchor.setAttribute('type', 'button')
+                const show = () => {
+                    const members = groups.get(memory)
+                    if (!members || map?.isMoving()) return
+                    setPreview(prev => prev?.expanded ? prev : { members, anchor, expanded: false })
+                }
+                const hide = () => setPreview(prev => prev?.anchor === anchor && !prev.expanded ? null : prev)
+                anchor.addEventListener('pointerenter', event => {
+                    if (event.pointerType !== 'touch') show()
+                })
+                anchor.addEventListener('pointerleave', hide)
+                anchor.addEventListener('focus', show)
+                anchor.addEventListener('blur', hide)
+                anchor.addEventListener('click', () => {
+                    const members = groups.get(memory)
+                    if (!members) return
+                    if (members.length === 1) {
+                        selectMemory(memory.id)
+                        return
+                    }
+                    const bounds = map && map.getZoom() < map.getMaxZoom() ? groupBounds(members) : null
+                    setPreview(prev => prev?.anchor === anchor && prev.expanded
+                        ? null : { members, anchor, expanded: true, bounds })
+                })
+            } else {
+                anchor.setAttribute('role', 'img')
             }
 
-            const marker = new mapbox.Marker({
-                element: markerEl,
-                anchor: 'center',
-                offset: [0, 0],
-            })
-                .setLngLat([memory.longitude, memory.latitude])
-                .addTo(map)
-
-            markersRef.current.push(marker)
-        }
-
-        const key = locationKey(locatedMemories)
-        if (framed.current === key) return
-        framed.current = key
-        if (locatedMemories.length === 1) {
-            const [memory] = locatedMemories
-            map.easeTo({
-                center: [memory.longitude, memory.latitude],
-                zoom: variant === 'detail' ? 11.35 : 11,
-                pitch: 0,
-                bearing: 0,
-                duration: 0,
-            })
-            return
-        }
-
-        if (locatedMemories.length > 1) {
-            const bounds = new mapbox.LngLatBounds()
-            for (const memory of locatedMemories) {
-                bounds.extend([memory.longitude, memory.latitude])
+            if (map && mapbox) {
+                const lon = origin === null ? memory.longitude
+                    : memory.longitude + 360 * Math.round((origin - memory.longitude) / 360)
+                const marker = new mapbox.Marker({ element: anchor, anchor: 'center', offset: [0, 0] })
+                    .setLngLat([lon, memory.latitude])
+                    .addTo(map)
+                pins.set(memory, { anchor, marker })
+            } else if (frame) {
+                anchor.style.left = (memory.longitude + 180) / 360 * 100 + '%'
+                anchor.style.top = (90 - memory.latitude) / 180 * 100 + '%'
+                frame.appendChild(anchor)
+                pins.set(memory, { anchor })
             }
-            map.fitBounds(bounds, {
-                padding: variant === 'spatial' ? 84 : 34,
-                maxZoom: variant === 'spatial' ? 12 : 10.5,
-                pitch: 0,
-                bearing: 0,
-                duration: 0,
-            })
         }
-    }, [activeMemoryId, locatedMemories, mapLoaded, variant])
+
+        // A single projection pass per move, no layout reads or React updates
+        // during motion. Only changed groups need visibility or label updates.
+        const surface = frame ?? map?.getContainer()
+        let width = surface?.clientWidth ?? 0
+        let height = surface?.clientHeight ?? 0
+        const regroup = () => {
+            const next = groupPins(locatedMemories, memory => {
+                if (!map) {
+                    return { x: (memory.longitude + 180) / 360 * width, y: (90 - memory.latitude) / 180 * height }
+                }
+                const marker = pins.get(memory)?.marker
+                if (!marker) return null
+                const point = map.project(marker.getLngLat())
+                return point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height ? point : null
+            })
+            for (const [memory, { anchor }] of pins) {
+                const members = next.get(memory)
+                if (!members) {
+                    if (!anchor.hidden) anchor.hidden = true
+                    continue
+                }
+                const old = groups.get(memory)
+                if (old?.length === members.length && members.every((item, i) => item === old[i])) continue
+                anchor.hidden = false
+                anchor.dataset.active = String(members.some(item => item.id === activeMemoryId))
+                if (members.length > 1) {
+                    anchor.setAttribute('aria-label', `${members.length} memories, ${memory.title} and ${members.length - 1} more`)
+                    anchor.setAttribute('aria-haspopup', 'dialog')
+                    anchor.setAttribute('aria-expanded', 'false')
+                } else {
+                    anchor.setAttribute('aria-label', memory.title)
+                    anchor.removeAttribute('aria-haspopup')
+                    anchor.removeAttribute('aria-expanded')
+                }
+            }
+            groups = next
+        }
+        const dismiss = () => setPreview(null)
+        const resize = () => {
+            width = surface?.clientWidth ?? 0
+            height = surface?.clientHeight ?? 0
+            dismiss()
+            regroup()
+        }
+        const observer = frame && variant === 'spatial' ? new ResizeObserver(resize) : null
+        if (variant === 'spatial') {
+            regroup()
+            map?.on('movestart', dismiss)
+            map?.on('move', regroup)
+            map?.on('resize', resize)
+            if (frame) observer?.observe(frame)
+        }
+        return () => {
+            map?.off('movestart', dismiss)
+            map?.off('move', regroup)
+            map?.off('resize', resize)
+            observer?.disconnect()
+            for (const { marker, anchor } of pins.values()) {
+                if (marker) marker.remove()
+                else anchor.remove()
+            }
+            dismiss()
+        }
+    }, [activeMemoryId, locatedMemories, mapLoaded, showFallback, variant])
+
+    useEffect(() => {
+        if (mapLoaded || showFallback) notifyReady()
+    }, [mapLoaded, showFallback])
 
     const detailPoint = variant === 'detail' ? locatedMemories[0] : null
 
     return (
-        <div className={`memory-map memory-map-${variant} ${className}`}>
+        <div className={`memory-map memory-map-${variant} ${className}`} inert={!active}>
             <div
                 ref={containerRef}
+                inert={showFallback}
                 style={{
                     position: 'absolute',
                     inset: 0,
@@ -268,74 +382,56 @@ export function MapboxMemoryMap({
                 }}
             />
 
-            {(mapError || showFallback) && (
-                <FallbackMemoryMap
-                    memories={locatedMemories}
-                    variant={variant}
-                    activeMemoryId={activeMemoryId}
-                    onSelectMemory={onSelectMemory}
-                    onHoverMemory={variant === 'spatial' ? setHovered : undefined}
-                />
-            )}
+            {showFallback && <FallbackMemoryMap frameRef={fallbackRef} />}
 
-            {!mapError && !showFallback && locatedMemories.length === 0 && (
-                <MapPlaceholder text="No EXIF GPS memories yet" />
-            )}
+            {locatedMemories.length === 0 && <MapPlaceholder text="No EXIF GPS memories yet" />}
 
-            {variant === 'spatial' && hovered && (
-                <div ref={tooltipRef} className="memory-map-preview" aria-hidden="true">
-                    <div
-                        style={{
-                            position: 'relative',
-                            aspectRatio: '4 / 3',
-                            overflow: 'hidden',
-                            background: '#000',
-                        }}
-                    >
-                        {hovered.memory.thumbnailUrl ? (
-                            <MemoryImage variant="map"
-                                src={hovered.memory.thumbnailUrl}
-                                alt={hovered.memory.title}
-                                style={{
-                                    width: '100%',
-                                    height: '100%',
-                                    objectFit: 'cover',
-                                    opacity: 0.9,
-                                }}
-                            />
-                        ) : (
-                            <div style={{ width: '100%', height: '100%', background: 'rgba(255,255,255,0.08)' }} />
-                        )}
-                        <div
-                            style={{
-                                position: 'absolute',
-                                inset: 0,
-                                background: 'linear-gradient(to top, rgba(0,0,0,0.78), transparent 64%)',
-                            }}
-                        />
-                        <div
-                            style={{
-                                position: 'absolute',
-                                right: 0,
-                                bottom: 0,
-                                left: 0,
-                                padding: 12,
-                            }}
-                        >
-                            <h2
-                                style={{
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                    color: 'rgba(255,255,255,0.95)',
-                                    fontSize: 13,
-                                    fontWeight: 500,
-                                }}
-                            >
-                                {hovered.memory.title}
-                            </h2>
+            {active && variant === 'spatial' && preview && (
+                <div
+                    ref={tooltipRef}
+                    className="memory-map-preview"
+                    role={preview.expanded ? 'dialog' : undefined}
+                    aria-label={preview.expanded ? `${preview.members.length} memories` : undefined}
+                    aria-hidden={!preview.expanded}
+                >
+                    {preview.expanded ? (
+                        <>
+                            <div className="memory-map-toolbar">
+                                <h2>{preview.members.length} memories</h2>
+                                {preview.bounds && (
+                                    <button type="button" aria-label="Zoom to group" title="Zoom to group" onClick={() => {
+                                        closePreview()
+                                        const map = mapRef.current
+                                        if (framed.current) framed.current.manual = true
+                                        if (map && preview.bounds) map.fitBounds(preview.bounds, {
+                                            padding: mapPadding(map, 72), duration: 560, linear: true, retainPadding: false,
+                                        })
+                                    }}><ZoomIn size={16} /></button>
+                                )}
+                                <button type="button" aria-label="Close group" onClick={closePreview}><X size={16} /></button>
+                            </div>
+                            <div className="memory-map-list">
+                                {preview.members.map(memory => (
+                                    <button type="button" key={memory.id} className="memory-map-row"
+                                        onClick={() => onSelectMemory?.(memory.id)}>
+                                        <span className="memory-map-thumb">
+                                            <MemoryImage variant="map" src={memory.thumbnailUrl} alt="" loading="lazy" />
+                                        </span>
+                                        <span>{memory.title}</span>
+                                        <ArrowUpRight size={14} aria-hidden="true" />
+                                    </button>
+                                ))}
+                            </div>
+                        </>
+                    ) : (
+                        <div className="memory-map-cover">
+                            <MemoryImage variant="map" src={preview.members[0].thumbnailUrl} alt="" />
+                            <div>
+                                <span>{preview.members[0].title}</span>
+                                {preview.members.length > 1 && <span>+{preview.members.length - 1} more</span>}
+                            </div>
                         </div>
-                    </div>
+                    )}
                 </div>
             )}
 
@@ -349,24 +445,16 @@ export function MapboxMemoryMap({
     )
 }
 
-function FallbackMemoryMap({
-    memories,
-    variant,
-    activeMemoryId,
-    onSelectMemory,
-    onHoverMemory,
-}: {
-    memories: LocatedMemory[]
-    variant: MapVariant
-    activeMemoryId?: string | null
-    onSelectMemory?: (id: string) => void
-    onHoverMemory?: (preview: Preview | null) => void
+function FallbackMemoryMap({ frameRef, viewBox }: {
+    frameRef: React.RefObject<HTMLDivElement | null>
+    viewBox?: string
 }) {
+    const world = useId()
     return (
         <div className="memory-map-fallback">
-            <div className="memory-map-fallback-frame">
+            <div ref={frameRef} className="memory-map-fallback-frame">
                 <svg
-                    viewBox="0 0 320 190"
+                    viewBox={viewBox ?? '0 0 320 190'}
                     style={{
                         width: '100%',
                         height: '100%',
@@ -376,62 +464,45 @@ function FallbackMemoryMap({
                     role="img"
                     aria-label="Fallback memory location map"
                 >
-                    <rect width="320" height="190" fill="#0b0b0b" />
-                    <path d="M0 95H320M160 0V190" stroke="#2a2a2a" strokeWidth="0.8" />
-                    <path d="M80 0V190M240 0V190M0 47.5H320M0 142.5H320" stroke="#1d1d1d" strokeWidth="0.7" />
-                    <path
-                        d="M52 62C66 42 91 36 112 47C128 56 126 75 111 84C97 92 101 109 87 118C70 130 50 116 43 96C35 77 41 70 52 62Z"
-                        fill="#eeeeee"
-                        opacity="0.24"
-                    />
-                    <path
-                        d="M92 126C110 118 130 132 134 151C139 173 115 184 101 167C89 153 78 136 92 126Z"
-                        fill="#eeeeee"
-                        opacity="0.22"
-                    />
-                    <path
-                        d="M142 58C158 41 178 42 191 58C204 73 191 91 174 88C156 86 139 76 142 58Z"
-                        fill="#eeeeee"
-                        opacity="0.22"
-                    />
-                    <path
-                        d="M178 91C197 80 220 86 232 107C244 129 235 156 215 164C195 172 181 149 186 124C190 105 164 103 178 91Z"
-                        fill="#eeeeee"
-                        opacity="0.23"
-                    />
-                    <path
-                        d="M217 58C240 36 275 43 292 67C306 88 286 108 262 100C241 94 223 84 217 58Z"
-                        fill="#eeeeee"
-                        opacity="0.24"
-                    />
-                    <path
-                        d="M265 134C278 124 298 131 303 149C309 171 287 180 273 165C263 155 255 143 265 134Z"
-                        fill="#eeeeee"
-                        opacity="0.2"
-                    />
+                    <g id={world}>
+                        <rect width="320" height="190" fill="#0b0b0b" />
+                        <path d="M0 95H320M160 0V190" stroke="#2a2a2a" strokeWidth="0.8" />
+                        <path d="M80 0V190M240 0V190M0 47.5H320M0 142.5H320" stroke="#1d1d1d" strokeWidth="0.7" />
+                        <path
+                            d="M52 62C66 42 91 36 112 47C128 56 126 75 111 84C97 92 101 109 87 118C70 130 50 116 43 96C35 77 41 70 52 62Z"
+                            fill="#eeeeee"
+                            opacity="0.24"
+                        />
+                        <path
+                            d="M92 126C110 118 130 132 134 151C139 173 115 184 101 167C89 153 78 136 92 126Z"
+                            fill="#eeeeee"
+                            opacity="0.22"
+                        />
+                        <path
+                            d="M142 58C158 41 178 42 191 58C204 73 191 91 174 88C156 86 139 76 142 58Z"
+                            fill="#eeeeee"
+                            opacity="0.22"
+                        />
+                        <path
+                            d="M178 91C197 80 220 86 232 107C244 129 235 156 215 164C195 172 181 149 186 124C190 105 164 103 178 91Z"
+                            fill="#eeeeee"
+                            opacity="0.23"
+                        />
+                        <path
+                            d="M217 58C240 36 275 43 292 67C306 88 286 108 262 100C241 94 223 84 217 58Z"
+                            fill="#eeeeee"
+                            opacity="0.24"
+                        />
+                        <path
+                            d="M265 134C278 124 298 131 303 149C309 171 287 180 273 165C263 155 255 143 265 134Z"
+                            fill="#eeeeee"
+                            opacity="0.2"
+                        />
+                    </g>
+                    {viewBox && <use href={`#${world}`} x={-320} />}
+                    {viewBox && <use href={`#${world}`} x={320} />}
                 </svg>
-                {memories.map(memory => {
-                    const style = {
-                        left: ((memory.longitude + 180) / 360) * 100 + '%',
-                        top: ((90 - memory.latitude) / 180) * 100 + '%',
-                    }
-                    return variant === 'spatial' ? (
-                        <button key={memory.id} type="button" className="memory-map-marker"
-                            style={style} aria-label={memory.title} data-active={memory.id === activeMemoryId}
-                            onMouseEnter={e => onHoverMemory?.({ memory, anchor: e.currentTarget })}
-                            onMouseLeave={() => onHoverMemory?.(null)}
-                            onFocus={e => onHoverMemory?.({ memory, anchor: e.currentTarget })}
-                            onBlur={() => onHoverMemory?.(null)}
-                            onClick={() => onSelectMemory?.(memory.id)} />
-                    ) : (
-                        <div key={memory.id} className="memory-map-marker" style={style}
-                            role="img" aria-label={memory.title} />
-                    )
-                })}
             </div>
-            {variant === 'spatial' && memories.length === 0 && (
-                <MapPlaceholder text="No EXIF GPS memories yet" />
-            )}
         </div>
     )
 }
@@ -442,6 +513,7 @@ function MapPlaceholder({ text }: { text: string }) {
             style={{
                 position: 'absolute',
                 inset: 0,
+                zIndex: 4,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -451,6 +523,11 @@ function MapPlaceholder({ text }: { text: string }) {
             <p style={{ color: 'rgba(255,255,255,0.25)', fontSize: 10 }}>{text}</p>
         </div>
     )
+}
+
+function mapPadding(map: mapboxgl.Map, preferred: number) {
+    const container = map.getContainer()
+    return Math.min(preferred, container.clientWidth * 0.2, container.clientHeight * 0.2)
 }
 
 function formatCoordinate(value: number, axis: 'lat' | 'lon'): string {

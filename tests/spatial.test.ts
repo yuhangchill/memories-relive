@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { locationKey, photoLocation, placePreview } from '../src/lib/spatial'
+import { groupBounds, groupPins, locationKey, photoLocation, placePreview } from '../src/lib/spatial'
 
 test('only valid GPS pairs reach the map, including zero and boundary values', () => {
     assert.deepEqual(photoLocation('0', 0), { latitude: 0, longitude: 0 })
@@ -21,6 +21,44 @@ test('reordering or renaming memories does not refit a manually zoomed view', ()
     assert.equal(locationKey([b, renamed]), key)
     assert.notEqual(locationKey([a, { ...b, latitude: 40.805 }]), key)
     assert.notEqual(locationKey([a]), key)
+})
+
+test('one lead pin keeps every overlapping memory in archive order as the map pans', () => {
+    const points = [{ x: 27, y: 27 }, { x: 28, y: 28 }, { x: 27, y: 27 }, { x: 55, y: 27 }]
+    const [a, b, c, d] = points
+    for (const offset of [-41.5, 0, 27.9, 613.2]) {
+        const groups = groupPins(points, p => ({ x: p.x + offset, y: p.y - offset }))
+        assert.deepEqual([...groups.keys()], [a, d])
+        assert.deepEqual(groups.get(a), [a, b, c])
+        assert.deepEqual(groups.get(d), [d])
+    }
+})
+
+test('zoom separates true locations but never strands photos with matching GPS fixes', () => {
+    const items = ['first', 'second', 'nearby']
+    const atZoom = (scale: number) => groupPins(items, id => ({
+        x: id === 'nearby' ? scale * 12 : 0, y: id === 'nearby' ? scale * 16 : 0,
+    }))
+    assert.deepEqual([...atZoom(1).values()], [items])
+    assert.deepEqual([...atZoom(2).values()], [['first', 'second'], ['nearby']])
+    assert.deepEqual([...atZoom(1).values()], [items])
+})
+
+test('only neighboring hit circles group, without linking a chain or hiding visible edge pins', () => {
+    const chain = [-1, 1, 21, 41, 46]
+    const groups = groupPins(chain, x => x < 0 ? null : { x, y: 55 })
+    assert.deepEqual([...groups.values()], [[1, 21], [41, 46]])
+    const diagonal = groupPins([0, 20], n => ({ x: n, y: n }))
+    assert.equal(diagonal.size, 2)
+})
+
+test('group zoom takes the short path around the dateline and skips identical locations', () => {
+    const a = { longitude: 179, latitude: 42 }
+    const b = { longitude: -178, latitude: 44 }
+    assert.deepEqual(groupBounds([a, b]), [[179, 42], [182, 44]])
+    assert.deepEqual(groupBounds([b, a]), [[-181, 42], [-178, 44]])
+    assert.equal(groupBounds([a, a, a]), null)
+    assert.equal(groupBounds([{ ...a, longitude: -180 }, { ...a, longitude: 180 }]), null)
 })
 
 test('the tooltip follows the visible marker center through zoom, wrap, and a moving panel', () => {
