@@ -316,6 +316,7 @@ export function MapboxMemoryMap({
         let width = surface?.clientWidth ?? 0
         let height = surface?.clientHeight ?? 0
         const regroup = () => {
+            if (map) softenWorldEdges(map, height)
             const next = groupPins(locatedMemories, memory => {
                 if (!map) {
                     const point = fallback?.project(memory)
@@ -535,6 +536,23 @@ function MapPlaceholder({ text }: { text: string }) {
             <p style={{ color: 'rgba(255,255,255,0.25)', fontSize: 10 }}>{text}</p>
         </div>
     )
+}
+
+// A wide collection on a portrait display can expose the edges of the
+// world texture. Fade the basemap alone, leaving pins and labels untouched.
+function softenWorldEdges(map: mapboxgl.Map, height: number) {
+    const canvas = map.getCanvas()
+    if (map.getProjection().name !== 'equirectangular' || map.getZoom() > 5 || map.getPitch() || map.getBearing()) {
+        if (canvas.style.maskImage) canvas.style.maskImage = ''
+        return
+    }
+    const lon = map.getCenter().lng
+    const top = Math.round(map.project([lon, 85.051129]).y)
+    const bottom = Math.round(map.project([lon, -85.051129]).y)
+    const feather = Math.min(72, Math.round((bottom - top) * 0.2))
+    const mask = top + feather < 0 && bottom - feather > height ? '' :
+        `linear-gradient(transparent ${top}px, black ${top + feather}px, black ${bottom - feather}px, transparent ${bottom}px)`
+    if (canvas.style.maskImage !== mask) canvas.style.maskImage = mask
 }
 
 function mapPadding(map: mapboxgl.Map, preferred: number) {
