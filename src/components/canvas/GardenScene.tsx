@@ -6,13 +6,14 @@ import { CameraControls } from '@react-three/drei'
 import { ArrowUpRight, ChevronLeft, ChevronRight, Focus, Maximize2, Minimize2, Move, Pause, Play, RotateCcw } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
 import { useStore } from '@/store'
-import { arrange, fieldOfView, frameGarden, gardenAsset, layoutKey, readOffsets,
+import { fieldOfView, frameGarden, gardenAsset, layoutKey, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
 import styles from './garden.module.css'
 
 interface GardenProps {
+    active?: boolean
     focus: string | null
     onFocus: (id: string | null) => void
     onOpen: (id: string) => void
@@ -25,6 +26,7 @@ interface Entry {
 }
 
 interface StageProps {
+    assets: GardenAsset[]
     entries: Entry[]
     offsets: Offsets
     selected?: Entry
@@ -36,55 +38,89 @@ interface StageProps {
     onMove: (id: string, delta: Point) => void
 }
 
-function Stage({ entries, offsets, selected, arranging, playing, reduced, reset, onSelect, onMove }: StageProps) {
+function Stage({ assets, entries, offsets, selected, arranging, playing, reduced, reset, onSelect, onMove }: StageProps) {
     const controls = useRef<CameraControls>(null)
     const size = useThree(s => s.size)
     const aspect = size.width / Math.max(size.height, 1)
-    const positions = useMemo(() => arrange(entries.map(e => e.id), aspect, offsets), [entries, aspect, offsets])
-    const { target: [x, y, z], distance } = useMemo(() => frameGarden(
-        entries.map((e, i) => ({ center: positions[i], extent: e.scan.extent, id: e.id }))
-            .filter(item => !selected || item.id === selected.id), aspect
-    ), [entries, positions, selected, aspect])
-    const firstFrame = useRef(true)
-    const previous = useRef({ selected, reset })
+    // The manifest fixes every slot before the first worker response. Arrival
+    // order only determines which scan we start near, never the next framing.
+    const { positions, overview } = useMemo(() =>
+        planGarden(assets.map(a => a.id), aspect, offsets), [assets, aspect, offsets])
+    const [firstId] = useState(entries[0].id)
+    const anchor = positions.get(firstId)
+    const subject = selected ?? (assets.length === 1 ? entries[0] : undefined)
+    const { target: [x, y, z], distance } = subject
+        ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect)
+        : overview
+    const selection = selected?.id
+    const previous = useRef<{ selection?: string; reset: number } | null>(null)
+    const elapsed = useRef<number | null>(null)
     const phase = useRef(0)
     const resumeAfter = useRef(0)
 
+    function takeControl() {
+        elapsed.current = null
+        resumeAfter.current = performance.now() + 5000
+    }
+
     useLayoutEffect(() => {
         const view = controls.current
-        const keepView = arranging && !previous.current.selected && previous.current.reset === reset
-        previous.current = { selected, reset }
-        // Keep the user's orbit while dragging, but leave any single-object closeup.
-        if (!view || keepView) return
+        if (!view) return
+        // Layout effects may be replayed before the first animation frame.
+        const initial = !previous.current || elapsed.current === 0
+        const keepView = arranging && !previous.current?.selection && previous.current?.reset === reset
+        previous.current = { selection, reset }
+        elapsed.current = null
+        if (keepView) return
         view.normalizeRotations()
-        view.setLookAt(x, y, z + distance, x, y, z, !firstFrame.current && !reduced && !arranging)
-        firstFrame.current = false
+        if (initial && anchor && !selection && assets.length > 1 && !reduced && !arranging) {
+            elapsed.current = 0
+            const { target: [a, b, c], distance: d } = openingFrame(overview, anchor, assets.length, 0)
+            view.setLookAt(a, b, c + d, a, b, c, false)
+        } else {
+            view.setLookAt(x, y, z + distance, x, y, z, !initial && !reduced && !arranging)
+        }
         phase.current = 0
         resumeAfter.current = performance.now() + 1200
-    }, [x, y, z, distance, reset, arranging, reduced, selected])
+    }, [x, y, z, distance, reset, arranging, reduced, selection, anchor, overview, assets.length])
 
-    // A bounded, slow drift reveals parallax. It yields immediately to orbit,
-    // dolly or pinch gestures and resumes relative to the visitor's new view.
+    // Run before CameraControls updates the camera (-1). An input event can
+    // interrupt the shot at any frame, including while more scans arrive.
     useFrame(({ invalidate }, dt) => {
         const view = controls.current
         if (!view || !playing) return
         invalidate()
-        if (view.currentAction || performance.now() < resumeAfter.current) return
+        if (view.currentAction) return
         const step = Math.min(dt, 0.05)
-        phase.current += step
-        view.azimuthAngle += step * 0.034 * Math.cos(phase.current * 0.15)
-        view.polarAngle += step * 0.012 * Math.cos(phase.current * 0.23)
-    })
+        if (elapsed.current !== null && anchor) {
+            elapsed.current += step
+            const { target: [a, b, c], distance: d, done } = openingFrame(overview, anchor, assets.length, elapsed.current)
+            view.setLookAt(a, b, c + d, a, b, c, false)
+            if (done) {
+                elapsed.current = null
+                resumeAfter.current = performance.now()
+            }
+            return
+        }
+        // Ease into a bounded drift, including after manual orbit, dolly or pinch.
+        const age = (performance.now() - resumeAfter.current) / 1000
+        if (age < 0) return
+        const t = Math.min(1, age / 0.85)
+        const drift = step * t * t * (3 - 2 * t)
+        phase.current += drift
+        view.azimuthAngle += drift * 0.034 * Math.cos(phase.current * 0.15)
+        view.polarAngle += drift * 0.012 * Math.cos(phase.current * 0.23)
+    }, -2)
 
     return (
         <>
             <CameraControls ref={controls} enabled={!arranging} minDistance={0.55}
                 azimuthRotateSpeed={0.45} polarRotateSpeed={0.45}
-                maxDistance={Math.max(32, distance * 3)} smoothTime={reduced ? 0.01 : 0.45}
+                maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : 0.45}
                 minPolarAngle={0.15} maxPolarAngle={Math.PI - 0.15}
-                onControl={() => { resumeAfter.current = performance.now() + 5000 }} />
+                onControlStart={takeControl} onControl={takeControl} />
             {entries.map((entry, i) => (
-                <GardenCloud key={entry.id} center={positions[i]} scan={entry.scan}
+                <GardenCloud key={entry.id} center={positions.get(entry.id)!} scan={entry.scan} order={i}
                     quiet={!!selected && selected.id !== entry.id} playing={playing}
                     arranging={arranging} onSelect={() => onSelect(entry.id)}
                     onDrag={delta => onMove(entry.id, delta)} />
@@ -103,10 +139,11 @@ class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolea
     }
 }
 
-function useScans(assets: GardenAsset[]) {
+function useScans(assets: GardenAsset[], focus: string | null) {
     const [attempt, setAttempt] = useState(0)
     const [results, setResults] = useState(new Map<string, Scan | undefined>())
-    const missing = useEffectEvent(() => assets.filter(({ id }) => !results.get(id)))
+    const missing = useEffectEvent(() => assets.filter(({ id }) => !results.get(id))
+        .sort((a, b) => Number(b.id === focus) - Number(a.id === focus)))
     useEffect(() => {
         const queue = missing()
         if (!queue.length) return
@@ -144,18 +181,20 @@ function useScans(assets: GardenAsset[]) {
     return { results, retry }
 }
 
-export default function GardenScene({ focus, onFocus: setFocus, onOpen }: GardenProps) {
+export default function GardenScene({ active = true, focus, onFocus: setFocus, onOpen }: GardenProps) {
     const memories = useStore(s => s.memories)
     const loading = useStore(s => s.memoriesLoading)
     const error = useStore(s => s.memoriesError)
     const refresh = useStore(s => s.fetchMemories)
     const assets = useMemo(() => memories.map(gardenAsset).filter(a => a !== null), [memories])
-    const { results, retry } = useScans(assets)
-    const entries = useMemo(() => memories.flatMap(memory => {
-        const scan = results.get(memory.id)
-        return scan && memory.visibility !== 'private'
-            ? [{ id: memory.id, title: memory.title, scan }] : []
-    }), [memories, results])
+    const { results, retry } = useScans(assets, focus)
+    const entries = useMemo(() => {
+        const titles = new Map(memories.map(m => [m.id, m.title]))
+        return assets.flatMap(({ id }) => {
+            const scan = results.get(id)
+            return scan ? [{ id, title: titles.get(id)!, scan }] : []
+        })
+    }, [assets, memories, results])
 
     const stage = useRef<HTMLDivElement>(null)
     const [immersive, setImmersive] = useState(false)
@@ -165,7 +204,7 @@ export default function GardenScene({ focus, onFocus: setFocus, onOpen }: Garden
     const [reset, setReset] = useState(0)
     const reduced = !!useReducedMotion()
     const [autoplay, setAutoplay] = useState<boolean | null>(null)
-    const playing = (autoplay ?? !reduced) && !arranging
+    const playing = active && (autoplay ?? !reduced) && !arranging
     const index = entries.findIndex(entry => entry.id === focus)
     const selected = entries[index]
     const failed = assets.filter(asset => results.has(asset.id) && !results.get(asset.id)).length
@@ -193,7 +232,8 @@ export default function GardenScene({ focus, onFocus: setFocus, onOpen }: Garden
         save({ ...offsets, [id]: delta.map((v, i) => v + value[i]) as Point })
     }
 
-    if (!count) {
+    const waitingForFocus = focus && !results.has(focus) && assets.some(a => a.id === focus)
+    if (!count || waitingForFocus) {
         return <div className={styles.status} role="status">
             {loading || pending > 0 ? 'Loading point clouds…' : error || failed
                 ? <>Could not load the garden. <button onClick={() => error ? refresh() : retry()}>Retry</button></>
@@ -202,7 +242,7 @@ export default function GardenScene({ focus, onFocus: setFocus, onOpen }: Garden
     }
 
     return (
-        <div className={styles.garden} data-arranging={arranging} data-immersive={immersive}
+        <div className={styles.garden} data-arranging={arranging} data-immersive={active && immersive}
             onKeyDown={event => {
                 if (event.key === 'Escape') {
                     if (immersive) return setImmersive(false)
@@ -221,7 +261,7 @@ export default function GardenScene({ focus, onFocus: setFocus, onOpen }: Garden
                         onCreated={({ raycaster }) => { raycaster.params.Points.threshold = 0.085 }}
                         fallback={<p className={styles.status}>WebGL is unavailable. Open Grid to browse the archive.</p>}>
                         <color attach="background" args={['#080808']} />
-                        <Stage entries={entries} selected={selected} offsets={offsets} arranging={arranging}
+                        <Stage assets={assets} entries={entries} selected={selected} offsets={offsets} arranging={arranging}
                             reduced={reduced} playing={playing} reset={reset} onSelect={setFocus} onMove={move} />
                     </Canvas>
                 </CanvasBoundary>

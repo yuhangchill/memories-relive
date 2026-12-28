@@ -6,25 +6,32 @@ import type { CloudData, Point, Scan } from '@/lib/garden'
 // A scan's color stays attached to its point. Depth testing and unfiltered,
 // pixel-aligned squares leave small gaps through which the next layer appears.
 const vertexShader = /* glsl */ `
-    uniform float time, pixelRatio, intensity, mask, sizePx;
+    uniform float time, pixelRatio, intensity, mask, sizePx, reveal;
     varying vec3 tint;
 
     void main() {
         float seed = fract(float(gl_VertexID) * 0.618034);
         float ripple = sin(4.0 * position.x + 2.2 * position.y + time * 0.72);
         float fringe = smoothstep(0.8, 2.0, length(position));
+        float birth = 0.38 * seed + 0.16 * fringe;
+        float formed = smoothstep(birth, birth + 0.46, reveal);
         vec3 p = position;
         p.y += ripple * (0.002 + fringe * 0.013);
+        p.y -= 0.038 * (1.0 - smoothstep(0., 1., reveal));
         vec4 view = modelViewMatrix * vec4(p, 1.);
         gl_Position = projectionMatrix * view;
         float nearScale = clamp(4.0 / max(0.1, -view.z), 0.85, 1.8);
-        gl_PointSize = max(1.0, floor(sizePx * nearScale * pixelRatio + 0.5));
+        // Stable per-point thresholds keep whole layers from changing pixel
+        // size on the same frame. Never use frame-dependent noise here.
+        float threshold = 0.20 + 0.60 * fract(float(gl_VertexID) * 0.41421356);
+        float minSize = max(1.0, floor(1.85 * 0.85 * pixelRatio + 0.5));
+        gl_PointSize = max(minSize, floor(sizePx * nearScale * pixelRatio + threshold));
         // Thin surrounding scans as the camera approaches a memory, so the
         // foreground cannot screen off the object the visitor is looking at.
-        if (seed > intensity) gl_Position = vec4(2., 2., 2., 1.);
+        if (seed > intensity || formed < 0.001) gl_Position = vec4(2., 2., 2., 1.);
         float glint = pow(max(0., sin(time * 1.35 - p.y * 3.5 + p.x * 2.0)), 6.);
         tint = mix(color, vec3(1.), mask * (0.20 + glint * 0.63));
-        tint *= (1.0 - 0.36 * fringe) * intensity;
+        tint *= (1.0 - 0.36 * fringe) * intensity * formed * formed;
     }
 `
 const fragmentShader = /* glsl */ `
@@ -35,22 +42,32 @@ const fragmentShader = /* glsl */ `
     }
 `
 
-function Pixels({ data, quiet, playing, mask = false }: {
-    data: CloudData; quiet: boolean; playing: boolean; mask?: boolean
+function Pixels({ data, quiet, playing, order, mask = false }: {
+    data: CloudData; quiet: boolean; playing: boolean; order: number; mask?: boolean
 }) {
     const points = useRef<THREE.Points>(null)
+    const arrival = useRef<number | null>(null)
     const initial = useMemo(() => ({
         time: { value: 0 }, pixelRatio: { value: 1 }, intensity: { value: 1 },
-        mask: { value: Number(mask) }, sizePx: { value: 2 },
+        mask: { value: Number(mask) }, sizePx: { value: 2 }, reveal: { value: 0 },
     }), [mask])
     const center = useMemo(() => new THREE.Vector3(), [])
 
-    useFrame(({ camera, size, gl, invalidate }, dt) => {
+    useFrame(({ camera, size, gl, invalidate, clock }, dt) => {
         const cloud = points.current!
         const uniforms = (cloud.material as THREE.ShaderMaterial).uniforms
         const elapsed = Math.min(dt, 0.08)
         if (playing) uniforms.time.value += elapsed
         const goal = quiet ? 0.035 : 1
+        if (arrival.current === null) {
+            // Stagger fast bursts. A late scan can start forming immediately.
+            arrival.current = Math.min(0, clock.elapsedTime - Math.min(order * 0.14, 0.75))
+            uniforms.intensity.value = goal
+        }
+        if (uniforms.reveal.value < 1) {
+            arrival.current += Math.min(dt, 0.05)
+            uniforms.reveal.value = playing ? THREE.MathUtils.clamp(arrival.current / 0.68, 0, 1) : 1
+        }
         const light = THREE.MathUtils.damp(uniforms.intensity.value, goal, 6, elapsed)
         uniforms.intensity.value = Math.abs(light - goal) < 0.002 ? goal : light
         if (uniforms.intensity.value !== goal) invalidate()
@@ -82,6 +99,7 @@ function Pixels({ data, quiet, playing, mask = false }: {
 interface CloudProps {
     scan: Scan
     center: Point
+    order: number
     playing: boolean
     quiet: boolean
     arranging: boolean
@@ -89,7 +107,7 @@ interface CloudProps {
     onDrag: (delta: Point) => void
 }
 
-export function GardenCloud({ scan, center, playing, quiet, arranging, onSelect, onDrag }: CloudProps) {
+export function GardenCloud({ scan, center, order, playing, quiet, arranging, onSelect, onDrag }: CloudProps) {
     const group = useRef<THREE.Group>(null)
     const drag = useRef<{ plane: THREE.Plane; offset: THREE.Vector3; pointer: number } | null>(null)
     const invalidate = useThree(s => s.invalidate)
@@ -127,8 +145,8 @@ export function GardenCloud({ scan, center, playing, quiet, arranging, onSelect,
 
     return (
         <group ref={group} position={center}>
-            <Pixels data={scan} playing={playing} quiet={quiet} />
-            {scan.highlight && <Pixels data={scan.highlight} playing={playing} quiet={quiet} mask />}
+            <Pixels data={scan} order={order} playing={playing} quiet={quiet} />
+            {scan.highlight && <Pixels data={scan.highlight} order={order} playing={playing} quiet={quiet} mask />}
             <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish}
                 onClick={event => {
                     if (arranging || quiet || event.delta > 5) return

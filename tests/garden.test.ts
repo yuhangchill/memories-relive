@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { arrange, fieldOfView, frameGarden, gardenAsset, readOffsets, scanBounds, type Point } from '../src/lib/garden'
+import { arrange, fieldOfView, frameGarden, gardenAsset, openingFrame, planGarden,
+    readOffsets, scanBounds, scanEnvelope, type Point } from '../src/lib/garden'
 import { loadScan } from '../src/lib/garden-scan'
 import { GET, generateStaticParams } from '../src/app/api/garden/[id]/route'
 import seeds from '../src/data/memories.json'
@@ -34,6 +35,58 @@ test('fit every scan within the overview, including edited positions and narrow 
                 const halfHeight = depth * Math.tan(fieldOfView * Math.PI / 360)
                 assert.ok((Math.abs(p[0] - frame.target[0]) + extent[0]) / aspect < halfHeight)
                 assert.ok(Math.abs(p[1] - frame.target[1]) + extent[1] < halfHeight)
+            }
+        }
+    }
+})
+
+test('reserve slots before downloads, including moved scans and out-of-order retries', () => {
+    const ids = ['first', 'second', 'third', 'fourth', 'last']
+    const offsets = { last: [1.6, -1, 0.4] as Point }
+    for (const aspect of [0.46, 1, 2.25]) {
+        const { positions, overview } = planGarden(ids, aspect, offsets)
+        const centers = arrange(ids, aspect, offsets)
+        const arrival = [2, 4, 0, 3, 1]
+        for (const i of arrival) {
+            const p = positions.get(ids[i])!
+            assert.deepEqual(p, centers[i])
+            const depth = overview.distance + overview.target[2] - p[2] - scanEnvelope[2]
+            const halfHeight = depth * Math.tan(fieldOfView * Math.PI / 360)
+            assert.ok(Math.abs(p[0] - overview.target[0]) + scanEnvelope[0] < halfHeight * aspect)
+            assert.ok(Math.abs(p[1] - overview.target[1]) + scanEnvelope[1] < halfHeight)
+        }
+    }
+})
+
+test('the opening has a single speed peak, rests at both ends and never reframes late scans', () => {
+    for (const count of [1, 2, 3, 9, 48]) {
+        const ids = Array.from({ length: count }, (_, i) => String(i))
+        const { positions, overview } = planGarden(ids, 1.7, {})
+        const frame = (t: number) => openingFrame(overview, positions.get('0')!, count, t)
+        const end = { ...overview, done: true }
+        assert.deepEqual(frame(3), end)
+        assert.deepEqual(frame(18), end)
+        if (count === 1) {
+            assert.deepEqual(frame(0), end)
+            continue
+        }
+        for (const fps of [30, 60, 120]) {
+            const speed = []
+            let previous = frame(0)
+            while (!previous.done && speed.length < fps * 3) {
+                const next = frame((speed.length + 1) / fps)
+                // Perceived zoom is a ratio, independent of the overall scene scale.
+                const rate = fps * Math.log(next.distance / previous.distance)
+                assert.ok(rate >= -1e-10)
+                speed.push(rate)
+                previous = next
+            }
+            assert.deepEqual(previous, end)
+            const peak = speed.indexOf(Math.max(...speed))
+            assert.ok(peak > 0 && peak < speed.length / 2)
+            assert.ok(speed[0] < 0.01 && speed.at(-1)! < 0.01)
+            for (let k = 1; k < speed.length; k++) {
+                assert.ok(k <= peak ? speed[k] >= speed[k - 1] : speed[k] <= speed[k - 1])
             }
         }
     }
@@ -76,7 +129,7 @@ test('the three bundled previews and trace masks load in the same coordinate sys
             }
             assert.ok(nearest < 0.08 ** 2, item.id + ' trace is off surface by ' + Math.sqrt(nearest))
         }
-        assert.ok(Math.max(...scan.extent) < 2.01)
+        assert.ok(scan.extent.every((e, axis) => e <= scanEnvelope[axis] + 1e-6))
     }
 })
 

@@ -4,35 +4,17 @@ import { useRef, useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/store'
 import gsap from 'gsap'
-import { useGSAP } from '@gsap/react'
-import { Upload, X, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { Upload, X, Loader2, AlertCircle } from 'lucide-react'
 import { UploadPreviewModal } from './UploadPreviewModal'
 
-gsap.registerPlugin(useGSAP)
-
-export function Gallery() {
+export function Gallery({ active }: { active: boolean }) {
     const { memories, set, generating, generatingProgress, generateMemory, pendingMemory, discardPendingMemory } = useStore((s) => s)
     const router = useRouter()
-    const gridRef = useRef<HTMLDivElement>(null)
     const [uploadOpen, setUploadOpen] = useState(false)
     const [dragOver, setDragOver] = useState(false)
     const [uploadError, setUploadError] = useState<string | null>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
     const popoverRef = useRef<HTMLDivElement>(null)
-
-    useGSAP(() => {
-        const tiles = gridRef.current?.querySelectorAll('.tile')
-        if (!tiles) return
-
-        gsap.from(tiles, {
-            opacity: 0,
-            scale: 0.95,
-            duration: 0.6,
-            stagger: 0.08,
-            ease: 'power2.out',
-            clearProps: 'all',
-        })
-    }, { scope: gridRef })
 
     // GSAP animate popover in
     useEffect(() => {
@@ -101,10 +83,11 @@ export function Gallery() {
         <div className="h-full bg-[#0a0a0a] overflow-y-auto">
             {/* Grid */}
             <div className="px-8 py-10">
-                <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
-                    {memories.map((mem) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
+                    {memories.map((mem, index) => (
                         <button
                             key={mem.id}
+                            style={{ animationDelay: Math.min(index, 6) * 28 + 'ms' }}
                             onClick={() => {
                                 set({ activeMemoryId: mem.id })
                                 router.push(`/${encodeURIComponent(mem.id)}`)
@@ -112,6 +95,7 @@ export function Gallery() {
                             className="tile group relative aspect-[4/3] overflow-hidden rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-all duration-500 cursor-pointer text-left"
                         >
                             {/* Thumbnail Image */}
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                                 src={mem.thumbnail_url || ''}
                                 alt={mem.title}
@@ -254,7 +238,7 @@ export function Gallery() {
             )}
 
             {/* Upload Preview Modal — shown after generation completes */}
-            {pendingMemory && (
+            {active && pendingMemory && (
                 <UploadPreviewModal
                     pending={pendingMemory}
                     onClose={() => {

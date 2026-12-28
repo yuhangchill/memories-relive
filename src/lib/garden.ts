@@ -95,9 +95,13 @@ export function scanBounds(pos: Pick<BufferAttribute, 'count' | 'getX' | 'getY' 
 }
 
 export const fieldOfView = 43
+// The worker fits the robust bounds of every scan inside this box. This lets
+// the camera frame unloaded slots without a second adjustment on arrival.
+export const scanEnvelope: Point = [1.4, 1.4, 2]
+export type GardenFrame = { target: Point; distance: number }
 
 /** Fit the projected bounds of each scan independently, including its depth. */
-export function frameGarden(items: { center: Point; extent: Point }[], aspect: number) {
+export function frameGarden(items: { center: Point; extent: Point }[], aspect: number, margin = 1.08): GardenFrame {
     const low = [Infinity, Infinity, Infinity]
     const high = [-Infinity, -Infinity, -Infinity]
     for (const { center, extent } of items) {
@@ -113,7 +117,33 @@ export function frameGarden(items: { center: Point; extent: Point }[], aspect: n
         const x = Math.abs(center[0] - target[0]) + extent[0]
         const y = Math.abs(center[1] - target[1]) + extent[1]
         const z = center[2] - target[2] + extent[2]
-        distance = Math.max(distance, z + Math.max(x / aspect, y) / slope * 1.08)
+        distance = Math.max(distance, z + Math.max(x / aspect, y) / slope * margin)
     }
     return { target, distance }
+}
+
+export function planGarden(ids: string[], aspect: number, offsets: Offsets) {
+    const centers = arrange(ids, aspect, offsets)
+    return {
+        positions: new Map(ids.map((id, i) => [id, centers[i]])),
+        overview: frameGarden(centers.map(center => ({ center, extent: scanEnvelope })), aspect, 1.01),
+    }
+}
+
+// One move, measured in seconds from the first visible scan. Keep camera
+// position on a straight track and ease the logarithm of magnification.
+// Neither the number of *completed* downloads nor their timing enters here.
+export function openingFrame(end: GardenFrame, anchor: Point, count: number, seconds: number) {
+    const duration = Math.min(2.65, 1.3 + Math.sqrt(count) * 0.28)
+    if (count < 2 || seconds >= duration) return { ...end, done: true }
+    const u = Math.max(0, seconds / duration)
+    // Quintic easing has zero velocity and acceleration at both ends. The
+    // time bias moves the peak forward, leaving more room to settle.
+    const t = u * (1.25 - 0.25 * u)
+    const ease = t * t * t * (10 + t * (-15 + 6 * t))
+    const start = Math.max(0.46, 0.76 - 0.075 * Math.sqrt(count))
+    const scale = Math.pow(start, 1 - ease)
+    const weight = 0.74 * (1 - scale) / (1 - start)
+    const target = end.target.map((v, i) => v + (anchor[i] - v) * weight) as Point
+    return { target, distance: end.distance * scale, done: false }
 }

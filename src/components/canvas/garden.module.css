@@ -1,11 +1,11 @@
 .garden, .status {
-    --accent: #f7e77d;
+    --accent: var(--archive-ink, #eeeeee);
     position: absolute;
     inset: 0;
     display: flex;
     flex-direction: column;
     background: #080808;
-    color: #e7e6df;
+    color: #e7e7e7;
     font: 13px var(--font-space-grotesk), sans-serif;
     user-select: none;
 }
@@ -46,7 +46,7 @@
 
 .hint {
     margin-right: auto;
-    color: #aaa9a5;
+    color: #aaa;
     line-height: 1.5;
     font-size: 12px;
     pointer-events: none;
@@ -65,7 +65,7 @@
 
 .garden button, .status button {
     cursor: pointer;
-    color: #d8d8d5;
+    color: #d8d8d8;
     pointer-events: auto;
     gap: 8px;
     justify-content: center;
@@ -106,7 +106,7 @@
 }
 .restore:hover, .restore:focus-visible { opacity: 1; }
 
-.caption .open:hover, .garden button[aria-pressed=true]:hover { background: #fff3ac; }
+.caption .open:hover, .garden button[aria-pressed=true]:hover { background: color-mix(in srgb, var(--accent), white 32%); }
 .garden svg { width: 16px; height: 16px; stroke-width: 1.65; }
 .garden :focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .index { min-width: 0; gap: 8px; }

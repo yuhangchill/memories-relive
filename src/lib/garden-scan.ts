@@ -1,6 +1,6 @@
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js'
 import type { BufferGeometry } from 'three'
-import { scanBounds, tiltedPoint } from './garden'
+import { scanBounds, scanEnvelope, tiltedPoint } from './garden'
 import type { CloudData, GardenAsset, Point, Scan } from './garden'
 
 async function readCloud(url: string) {
@@ -52,7 +52,7 @@ export async function loadScan({ sources, highlight }: GardenAsset, limit: numbe
         try {
             const geometry = await readCloud(source)
             const { center, extent } = scanBounds(geometry.getAttribute('position'))
-            const scale = 1.4 / Math.max(extent[0], extent[1], extent[2] * 0.7, 0.0001)
+            const scale = 1 / Math.max(0.0001, ...extent.map((e, i) => e / scanEnvelope[i]))
             const base = pack(geometry, center, scale, limit)
             const mask = highlight
                 ? await readCloud(highlight).then(g => pack(g, center, scale, 16000)).catch(() => undefined)
