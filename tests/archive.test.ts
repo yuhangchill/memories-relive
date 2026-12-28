@@ -23,8 +23,12 @@ test('Grid always fades over the same scene in both directions', () => {
     assert.equal(gridBackdrop('grid', 'about'), undefined)
 })
 
-test('the archive opens Grid by default, including after a stale link', () => {
-    assert.equal(archiveView(null), 'grid')
+test('the front door opens Garden and an explicit Grid link never replays the entrance', () => {
+    assert.equal(archiveView(null), 'garden')
+    assert.equal(archiveView(''), 'garden')
+    const grid = archiveURL('https://example.org/', 'grid', null)
+    assert.equal(grid.searchParams.get('view'), 'grid')
+    assert.equal(archiveView(grid.searchParams.get('view')), 'grid')
     assert.equal(archiveView('unknown'), 'grid')
     for (const id of views) assert.equal(archiveView(id), id)
 })
@@ -62,7 +66,7 @@ test('tab links preserve unrelated URL state and restore the selected scan only 
         assert.equal(url.hash, '#archive')
     }
     assert.equal(archiveURL(url.href, 'garden', null).searchParams.has('memory'), false)
-    assert.equal(archiveURL(url.href, 'grid', memory).searchParams.has('view'), false)
+    assert.equal(archiveURL(url.href, 'grid', memory).searchParams.get('view'), 'grid')
 })
 
 test('arrow keys wrap in both directions, Home and End jump, ordinary keys remain available', () => {

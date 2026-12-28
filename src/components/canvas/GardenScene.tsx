@@ -9,7 +9,7 @@ import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Focus, Move, RotateCcw 
 import { useReducedMotion } from 'framer-motion'
 import { useStore } from '@/store'
 import type { ScanProjection } from '@/lib/archive'
-import { fieldOfView, frameGarden, gardenAsset, layoutKey, openingFrame, planGarden, readOffsets,
+import { fieldOfView, frameGarden, gardenAsset, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
@@ -20,6 +20,7 @@ interface GardenBridge {
     active: boolean
     projection: Ref<ScanProjection>
     onReady: () => void
+    onComposed?: () => void
 }
 
 interface GardenProps extends GardenBridge {
@@ -47,11 +48,12 @@ interface StageProps extends GardenBridge {
     onMove: (id: string, delta: Point) => void
 }
 
-function Stage({ active, projection, onReady, assets, entries, offsets, selected, arranging, playing,
+function Stage({ active, projection, onReady, onComposed, assets, entries, offsets, selected, arranging, playing,
     reduced, reset, onSelect, onMove }: StageProps) {
     const controls = useRef<CameraControls>(null)
     const camera = useThree(s => s.camera)
     const revealTime = useRef(0)
+    const formed = useRef(new Set<string>())
     const size = useThree(s => s.size)
     const aspect = size.width / Math.max(size.height, 1)
     // The manifest fixes every slot before the first worker response. Arrival
@@ -122,6 +124,12 @@ function Stage({ active, projection, onReady, assets, entries, offsets, selected
                 onReady()
             }
         }
+        // Let the chrome arrive as the camera settles. The last scan must
+        // actually be visible, even if it came in long after its neighbors.
+        if (onComposed && formed.current.size === entries.length &&
+            (elapsed.current === null || elapsed.current >= openingDuration(assets.length) * 0.72)) {
+            onComposed()
+        }
         if (!playing) return
         invalidate()
         if (view.currentAction) return
@@ -154,6 +162,7 @@ function Stage({ active, projection, onReady, assets, entries, offsets, selected
                 onControlStart={takeControl} onControl={takeControl} />
             {entries.map((entry, i) => (
                 <GardenCloud key={entry.id} center={positions.get(entry.id)!} scan={entry.scan} order={i}
+                    onFormed={() => formed.current.add(entry.id)}
                     quiet={!!selected && selected.id !== entry.id} playing={playing}
                     arranging={arranging} onSelect={() => onSelect(entry.id)}
                     onDrag={delta => onMove(entry.id, delta)} />
@@ -214,7 +223,7 @@ function useScans(assets: GardenAsset[], focus: string | null) {
     return { results, retry }
 }
 
-export default function GardenScene({ active, projection, onReady, focus, onFocus: setFocus, onOpen }: GardenProps) {
+export default function GardenScene({ active, projection, onReady, onComposed, focus, onFocus: setFocus, onOpen }: GardenProps) {
     const memories = useStore(s => s.memories)
     const loading = useStore(s => s.memoriesLoading)
     const error = useStore(s => s.memoriesError)
@@ -264,8 +273,11 @@ export default function GardenScene({ active, projection, onReady, focus, onFocu
 
     const waitingForFocus = focus && !results.has(focus) && assets.some(a => a.id === focus)
     useEffect(() => {
-        if (!count && !loading && !pending) onReady()
-    }, [count, loading, pending, onReady])
+        if (!count && !loading && !pending && (memories.length || error)) {
+            onReady()
+            onComposed?.()
+        }
+    }, [count, loading, pending, memories.length, error, onReady, onComposed])
     if (!count || waitingForFocus) {
         return <div className={styles.status} role="status">
             {loading || pending > 0 ? 'Loading point clouds…' : error || failed
@@ -294,13 +306,14 @@ export default function GardenScene({ active, projection, onReady, focus, onFocu
                         fallback={<p className={styles.status}>WebGL is unavailable. Open Grid to browse the archive.</p>}>
                         <color attach="background" args={['#080808']} />
                         <Stage active={active} projection={projection} onReady={onReady}
+                            onComposed={pending ? undefined : onComposed}
                             assets={assets} entries={entries} selected={selected} offsets={offsets} arranging={arranging}
                             reduced={reduced} playing={playing} reset={reset} onSelect={setFocus} onMove={move} />
                     </Canvas>
                 </CanvasBoundary>
             </div>
 
-            <div className={styles.toolbar}>
+            <div className={styles.toolbar} inert={!!onComposed}>
                 <span className={styles.hint} role="status">
                     {arranging ? (unsaved ? 'Layout only saved for this session' : 'Drag a memory to move it · Saved on this device')
                         : pending > 0 ? 'Loading ' + count + ' / ' + assets.length
@@ -309,7 +322,7 @@ export default function GardenScene({ active, projection, onReady, focus, onFocu
                             <span className={styles.touch}>Drag to orbit · Pinch to zoom</span></>}
                 </span>
             </div>
-            <div className={styles.caption}>
+            <div className={styles.caption} inert={!!onComposed}>
                 <div className={styles.actions}>
                     {arranging
                         ? <ArchiveButton kind="icon" onClick={() => { save({}); overview() }}

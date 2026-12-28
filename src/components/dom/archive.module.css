@@ -9,6 +9,16 @@
     margin-bottom: clamp(10px, 2.5vw, 17px);
 }
 
+/* Reserve the final layout from frame one. Revealing the controls never
+   changes the height, aspect ratio or projection of the garden. */
+@media (prefers-reduced-motion: no-preference) {
+    .masthead, .rail { transition: opacity 680ms cubic-bezier(.25,.05,.2,1); }
+    .rail { transition-delay: 80ms; }
+    :global(main[data-intro=true]) .masthead,
+    :global(main[data-intro=true]) .rail { opacity: 0; transition: none; }
+    :global(main[data-intro=true]) .loading { animation: showOpening 320ms ease 640ms backwards; }
+}
+
 .header h1 {
     color: #ededed;
     font: clamp(20px, calc((100vw - 40px) / 9.6), 30px)/1.2 VcrEas, monospace;
@@ -267,9 +277,8 @@
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 3;
-    opacity: 0;
     pointer-events: none;
-    transition: opacity 160ms ease;
+    animation: showOpening 200ms ease 340ms backwards;
     padding: 12px 20px;
     border-radius: 999px;
     box-shadow: inset 0 0 0 1px #ffffff1f, 0 3px 12px #0002;
@@ -277,11 +286,6 @@
     color: #eee;
     white-space: nowrap;
     font: 500 14px/20px var(--font-space-grotesk), sans-serif;
-}
-
-.waiting[aria-hidden=false] {
-    opacity: 1;
-    transition: opacity 200ms ease 340ms;
 }
 
 @media (max-width: 520px) {
@@ -297,7 +301,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .waiting[aria-hidden] { transition: none; }
+    .waiting, .opening { animation: none; }
     .rail *, .rail *::before, .rail .tab[aria-selected], .tab .label, .panel, .panel[data-side] { transition: none; }
     .tab[aria-selected] .label, .tab[aria-selected]:hover .label, .tab[aria-selected]::before { transform: none; }
 }

@@ -58,7 +58,7 @@ export function UI({ onClose }: { onClose?: () => void }) {
                         if (onClose) return onClose()
                         set({ viewMode: origin, activeMemoryId: null })
                         router.replace(origin === 'garden' ? '/?view=garden&memory=' + encodeURIComponent(activeMemoryId ?? '')
-                            : origin === 'spatial' ? '/?view=spatial' : '/')
+                            : origin === 'spatial' ? '/?view=spatial' : '/?view=grid')
                     }}
                 >
                     <ArrowLeft size={16} />

@@ -1,7 +1,7 @@
 'use client'
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { AnimatePresence } from 'framer-motion'
+import { AnimatePresence, useReducedMotion } from 'framer-motion'
 import dynamic from 'next/dynamic'
 import { usePathname, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
@@ -45,10 +45,29 @@ function Archive() {
   const { deck, project } = useArchiveMotion(shown)
   const [lastMemory, setLastMemory] = useState(params.get('memory'))
   const focus = active === 'garden' ? detailId ?? params.get('memory') : lastMemory
+  const reduced = useReducedMotion()
+  const [entering, setEntering] = useState(() => active === 'garden' && !focus && !reduced)
+  const reveal = useCallback(() => setEntering(false), [])
+  const intro = entering && !reduced && active === 'garden' && !focus
 
   useEffect(() => {
-    if (memories.length === 0) fetchMemories()
-  }, [memories.length, fetchMemories])
+    if (memories.length === 0) void fetchMemories().then(() => {
+      const state = useStore.getState()
+      if (!state.memoriesLoading && !state.memories.length) reveal()
+    })
+  }, [memories.length, fetchMemories, reveal])
+
+  // The entrance plays once per archive visit. Pointer and
+  // keyboard input can skip the opening without cancelling the camera move.
+  useEffect(() => {
+    if (!intro) return
+    const timer = window.setTimeout(reveal, 5000)
+    window.addEventListener('keydown', reveal, { once: true })
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('keydown', reveal)
+    }
+  }, [intro, reveal])
 
   // A slow scene can show its own loading or fallback UI after the grace period.
   useEffect(() => {
@@ -63,6 +82,7 @@ function Archive() {
 
   function changeTab(id: ArchiveView) {
     if (active === id) return
+    reveal()
     setOrigin(shown)
     if (active === 'garden') setLastMemory(focus)
     setVisited(prev => prev.includes(id) ? prev : [...prev, id])
@@ -93,8 +113,10 @@ function Archive() {
 
   return (
     <>
-      <main inert={!!detailId} className="h-dvh w-full bg-[#0a0a0a] text-white flex flex-col overflow-hidden">
-        <header className={styles.header}>
+      <main inert={!!detailId} data-intro={intro} onPointerDownCapture={intro ? reveal : undefined}
+        onWheelCapture={intro ? reveal : undefined}
+        className="h-dvh w-full bg-[#0a0a0a] text-white flex flex-col overflow-hidden">
+        <header className={styles.header} inert={intro}>
           <div className={styles.masthead}>
             <h1>memories relived</h1>
           </div>
@@ -102,11 +124,11 @@ function Archive() {
         </header>
 
         <div ref={deck} className={styles.deck} data-pair={paired} data-start={visited.length === 1 && active === 'grid'}>
-          {/* Prime the first grid thumbnails while Garden loads. Inactive views
-              retain their camera and scroll position without intercepting input. */}
+          {/* Give the first scan a head start on thumbnail requests. Inactive
+              views keep their camera and scroll position without intercepting input. */}
           {views.map((id, i) => {
             const current = active === id
-            const mounted = current || visited.includes(id) || id === 'grid'
+            const mounted = current || visited.includes(id) || (id === 'grid' && (!intro || gardenReady))
             return (
               <section key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id}
                 aria-hidden={!current} inert={!current} aria-busy={current && waiting} tabIndex={current ? 0 : -1}
@@ -115,6 +137,7 @@ function Archive() {
                 {mounted && id === 'grid' && <Gallery active={current} onOpen={open} />}
                 {mounted && id === 'garden' && (
                   <GardenScene active={current && !detailId} focus={focus} onReady={firstScan} projection={project}
+                    onComposed={intro ? reveal : undefined}
                     onFocus={memory => {
                       window.history.replaceState(null, '', archiveURL(window.location.href, 'garden', memory))
                     }}
@@ -129,9 +152,9 @@ function Archive() {
               </section>
             )
           })}
-          <div className={styles.waiting} aria-hidden={!waiting} role="status">
+          {waiting && <div className={styles.waiting} role="status">
             {paired === 'spatial' ? 'Loading map…' : 'Loading point clouds…'}
-          </div>
+          </div>}
         </div>
       </main>
       <AnimatePresence onExitComplete={finishExit}>

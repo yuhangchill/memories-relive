@@ -35,13 +35,13 @@ export function tileOffset(dx: number, dy: number, width: number) {
 }
 
 export function archiveView(value: string | null): ArchiveView {
+    if (!value) return 'garden'
     return views.find(id => id === value) ?? 'grid'
 }
 
 export function archiveURL(href: string, view: ArchiveView, memory: string | null) {
     const url = new URL(href)
-    if (view === 'grid') url.searchParams.delete('view')
-    else url.searchParams.set('view', view)
+    url.searchParams.set('view', view)
     if (view === 'garden' && memory) url.searchParams.set('memory', memory)
     else url.searchParams.delete('memory')
     return url

@@ -42,8 +42,9 @@ const fragmentShader = /* glsl */ `
     }
 `
 
-function Pixels({ data, quiet, playing, order, mask = false }: {
+function Pixels({ data, quiet, playing, order, mask = false, onFormed }: {
     data: CloudData; quiet: boolean; playing: boolean; order: number; mask?: boolean
+    onFormed?: () => void
 }) {
     const points = useRef<THREE.Points>(null)
     const arrival = useRef<number | null>(null)
@@ -67,6 +68,7 @@ function Pixels({ data, quiet, playing, order, mask = false }: {
         if (uniforms.reveal.value < 1) {
             arrival.current += Math.min(dt, 0.05)
             uniforms.reveal.value = playing ? THREE.MathUtils.clamp(arrival.current / 0.68, 0, 1) : 1
+            if (uniforms.reveal.value === 1) onFormed?.()
         }
         const light = THREE.MathUtils.damp(uniforms.intensity.value, goal, 6, elapsed)
         uniforms.intensity.value = Math.abs(light - goal) < 0.002 ? goal : light
@@ -97,6 +99,7 @@ function Pixels({ data, quiet, playing, order, mask = false }: {
 }
 
 interface CloudProps {
+    onFormed?: () => void
     scan: Scan
     center: Point
     order: number
@@ -107,7 +110,7 @@ interface CloudProps {
     onDrag: (delta: Point) => void
 }
 
-export function GardenCloud({ scan, center, order, playing, quiet, arranging, onSelect, onDrag }: CloudProps) {
+export function GardenCloud({ scan, center, order, playing, quiet, arranging, onSelect, onDrag, onFormed }: CloudProps) {
     const group = useRef<THREE.Group>(null)
     const drag = useRef<{ plane: THREE.Plane; offset: THREE.Vector3; pointer: number } | null>(null)
     const invalidate = useThree(s => s.invalidate)
@@ -145,7 +148,7 @@ export function GardenCloud({ scan, center, order, playing, quiet, arranging, on
 
     return (
         <group ref={group} position={center}>
-            <Pixels data={scan} order={order} playing={playing} quiet={quiet} />
+            <Pixels data={scan} order={order} playing={playing} quiet={quiet} onFormed={onFormed} />
             {scan.highlight && <Pixels data={scan.highlight} order={order} playing={playing} quiet={quiet} mask />}
             <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish}
                 onClick={event => {

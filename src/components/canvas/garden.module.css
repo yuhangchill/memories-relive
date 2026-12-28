@@ -39,6 +39,15 @@
     gap: 8px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .toolbar, .caption { transition: opacity 640ms cubic-bezier(.25,.05,.2,1) 150ms; }
+    .toolbar { transition-delay: 210ms; }
+    .toolbar[inert], .caption[inert] { opacity: 0; transition: none; }
+    :global(main[data-intro=true]) .status { animation: loadingStatus 320ms ease 640ms backwards; }
+}
+
+@keyframes loadingStatus { from { opacity: 0; } }
+
 .toolbar {
     margin-top: 16px;
     pointer-events: none;

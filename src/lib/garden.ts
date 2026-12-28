@@ -130,11 +130,15 @@ export function planGarden(ids: string[], aspect: number, offsets: Offsets) {
     }
 }
 
+export function openingDuration(count: number) {
+    return Math.min(2.65, 1.3 + Math.sqrt(count) * 0.28)
+}
+
 // One move, measured in seconds from the first visible scan. Keep camera
 // position on a straight track and ease the logarithm of magnification.
 // Neither the number of *completed* downloads nor their timing enters here.
 export function openingFrame(end: GardenFrame, anchor: Point, count: number, seconds: number) {
-    const duration = Math.min(2.65, 1.3 + Math.sqrt(count) * 0.28)
+    const duration = openingDuration(count)
     if (count < 2 || seconds >= duration) return { ...end, done: true }
     const u = Math.max(0, seconds / duration)
     // Quintic easing has zero velocity and acceleration at both ends. The
