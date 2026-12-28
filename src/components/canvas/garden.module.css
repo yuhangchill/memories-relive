@@ -108,10 +108,10 @@
 }
 
 @media (max-width: 640px) {
-    .caption { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    .caption { grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); }
     .index { justify-content: center; gap: 0; }
     .picker { gap: 0; }
-    .picker select { max-width: min(46vw, calc(100vw - 315px)); font-size: 14px; }
+    .picker select { max-width: min(46vw, calc(100vw - 270px)); font-size: 14px; }
     .number { display: none; }
     .hint { font-size: 11px; }
     .toolbar { margin-top: 10px; gap: 6px; }
@@ -122,16 +122,12 @@
     .caption .open { padding-inline: 10px; }
 }
 
-@media (max-width: 450px) {
-    .picker select { max-width: max(62px, calc(100vw - 302px)); }
+@media (max-width: 379px) {
+    .caption { margin-inline: 10px; grid-template-columns: auto minmax(0, 1fr) 44px; }
+    .picker select { max-width: max(48px, calc(100vw - 250px)); }
     .caption .open { width: var(--size); padding: 0; }
     .caption .open span { display: none; }
     .caption .open svg { display: block; }
-}
-
-@media (max-width: 367px) {
-    .caption { grid-template-columns: auto minmax(0, 1fr) 44px; }
-    .picker select { max-width: max(46px, calc(100vw - 258px)); }
 }
 
 @media (max-height: 480px) {
