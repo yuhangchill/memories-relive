@@ -8,8 +8,10 @@ import { useStore } from '@/store'
 import gsap from 'gsap'
 import { Upload, X, Loader2, AlertCircle } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
-import { UploadPreviewModal } from './UploadPreviewModal'
+import dynamic from 'next/dynamic'
 import controls from './archiveControls.module.css'
+
+const UploadPreviewModal = dynamic(() => import('./UploadPreviewModal').then(m => m.UploadPreviewModal), { ssr: false })
 
 // Keep the card tree stable while tabs animate and upload progress changes.
 const MemoryTiles = memo(function MemoryTiles() {
@@ -32,7 +34,7 @@ const MemoryTiles = memo(function MemoryTiles() {
                     >
                         <MemoryImage variant="grid"
                             src={mem.thumbnail_url}
-                            alt={mem.title}
+                            alt=""
                             loading={index < 9 ? 'eager' : 'lazy'}
                             className="absolute inset-0 w-full h-full object-cover opacity-70 group-hover:opacity-100 motion-safe:group-hover:scale-105 transition-[opacity,scale] duration-700 motion-reduce:transition-none ease-out"
                         />

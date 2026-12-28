@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { useStore } from '@/store'
-import { archiveURL, archiveView, connectsScans, views, type ArchiveView } from '@/lib/archive'
+import { archiveURL, archiveView, gridBackdrop, views, type ArchiveView } from '@/lib/archive'
 import { useArchiveMotion } from '@/components/dom/useArchiveMotion'
 import { ArrowUpRight } from 'lucide-react'
 import { ArchiveTabs } from '@/components/dom/ArchiveTabs'
@@ -32,9 +32,11 @@ function Archive() {
   const [visited, setVisited] = useState<ArchiveView[]>([active])
   const [origin, setOrigin] = useState(active)
   const [gardenReady, setGardenReady] = useState(false)
-  const ready = useCallback(() => setGardenReady(true), [])
-  const paired = connectsScans(origin, active)
-  const waiting = paired && active === 'garden' && !gardenReady
+  const [spatialReady, setSpatialReady] = useState(false)
+  const firstScan = useCallback(() => setGardenReady(true), [])
+  const firstMap = useCallback(() => setSpatialReady(true), [])
+  const paired = gridBackdrop(origin, active)
+  const waiting = paired && active === paired && !(paired === 'garden' ? gardenReady : spatialReady)
   const shown = waiting ? 'grid' : active
   const { deck, project } = useArchiveMotion(shown)
   const [lastMemory, setLastMemory] = useState(params.get('memory'))
@@ -44,17 +46,16 @@ function Archive() {
     if (memories.length === 0) fetchMemories()
   }, [memories.length, fetchMemories])
 
-  // Keep the grid up until the first points have formed. On a slow connection
-  // or a device without WebGL, let Garden display its own loading/error UI.
+  // A slow scene can show its own loading or fallback UI after the grace period.
   useEffect(() => {
     if (!waiting) return
-    const timer = window.setTimeout(ready, 1800)
+    const timer = window.setTimeout(paired === 'spatial' ? firstMap : firstScan, 1800)
     return () => window.clearTimeout(timer)
-  }, [waiting, ready])
+  }, [waiting, paired, firstMap, firstScan])
 
   function changeTab(id: ArchiveView) {
     if (active === id) return
-    setOrigin(active)
+    setOrigin(shown)
     if (active === 'garden') setLastMemory(focus)
     setVisited(prev => prev.includes(id) ? prev : [...prev, id])
     window.history.replaceState(null, '', archiveURL(window.location.href, id, focus))
@@ -80,15 +81,15 @@ function Archive() {
             retain their camera and scroll position without intercepting input. */}
         {views.map((id, i) => {
           const current = active === id
-          const mounted = current || visited.includes(id) || (id === 'grid' && visited.includes('garden'))
+          const mounted = current || visited.includes(id) || id === 'grid'
           return (
             <section key={id} role="tabpanel" id={'panel-' + id} aria-labelledby={'tab-' + id}
               aria-hidden={!current} inert={!current} aria-busy={current && waiting} tabIndex={current ? 0 : -1}
-              className={styles.panel}
+              className={styles.panel} data-backdrop={paired === id}
               data-side={shown === id ? 'current' : i < views.indexOf(shown) ? 'left' : 'right'}>
               {mounted && id === 'grid' && <Gallery active={current} />}
               {mounted && id === 'garden' && (
-                <GardenScene active={current} focus={focus} onReady={ready} projection={project}
+                <GardenScene active={current} focus={focus} onReady={firstScan} projection={project}
                   onFocus={memory => {
                     window.history.replaceState(null, '', archiveURL(window.location.href, 'garden', memory))
                   }}
@@ -100,13 +101,15 @@ function Archive() {
               )}
               {mounted && id === 'spatial' && (
                 <MapboxMemoryMap memories={memories} variant="spatial" activeMemoryId={null}
-                  className="h-full w-full" onSelectMemory={selectOnMap} />
+                  active={current} onReady={firstMap} className="h-full w-full" onSelectMemory={selectOnMap} />
               )}
               {mounted && id === 'about' && <About />}
             </section>
           )
         })}
-        <div className={styles.waiting} aria-hidden={!waiting} role="status">Loading point clouds…</div>
+        <div className={styles.waiting} aria-hidden={!waiting} role="status">
+          {paired === 'spatial' ? 'Loading map…' : 'Loading point clouds…'}
+        </div>
       </div>
     </main>
   )

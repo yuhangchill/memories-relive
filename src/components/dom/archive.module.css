@@ -184,19 +184,19 @@
 /* A single opaque grid fades over a stable, full-brightness scene. Fading
    both panels independently would expose black between matching objects. */
 @media (prefers-reduced-motion: no-preference) {
-    .deck[data-pair=true] :global(#panel-garden) {
+    .deck .panel[data-backdrop=true] {
         z-index: 1;
         opacity: 1;
         transform: none;
         transition: visibility 0s 430ms;
     }
-    .deck[data-pair=true] :global(#panel-grid) {
+    .deck[data-pair] :global(#panel-grid) {
         z-index: 2;
         transform: none;
         transition: opacity 420ms cubic-bezier(.32,.04,.22,1), visibility 0s 430ms;
     }
-    .deck[data-pair=true] .panel[data-side=current]:global(#panel-garden) { transition: none; }
-    .deck[data-pair=true] .panel[data-side=current]:global(#panel-grid) {
+    .deck .panel[data-backdrop=true][data-side=current] { transition: none; }
+    .deck[data-pair] .panel[data-side=current]:global(#panel-grid) {
         transition: opacity 390ms cubic-bezier(.25,.05,.2,1);
     }
 }

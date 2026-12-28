@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveURL, archiveView, connectsScans, tabContour, tabForKey, tileOffset, views } from '../src/lib/archive'
+import { archiveURL, archiveView, connectsScans, gridBackdrop, tabContour, tabForKey, tileOffset, views } from '../src/lib/archive'
 
 test('the rail meets four equal circular corners at both tab sizes', () => {
     for (const [width, height] of [[112, 48], [89.5, 46], [74, 46]]) {
@@ -11,6 +11,16 @@ test('the rail meets four equal circular corners at both tab sizes', () => {
         assert.ok(path.endsWith(`V${height - 13.5} a13 13 0 0 0 13 13`))
     }
     assert.equal(tabContour(0, 0), '')
+})
+
+test('Grid always fades over the same scene in both directions', () => {
+    for (const scene of ['garden', 'spatial'] as const) {
+        assert.equal(gridBackdrop(scene, 'grid'), scene)
+        assert.equal(gridBackdrop('grid', scene), scene)
+        assert.equal(gridBackdrop(scene, scene), undefined)
+    }
+    assert.equal(gridBackdrop('garden', 'spatial'), undefined)
+    assert.equal(gridBackdrop('grid', 'about'), undefined)
 })
 
 test('the archive opens Grid by default, including after a stale link', () => {

@@ -6,6 +6,12 @@ export function connectsScans(from: ArchiveView, to: ArchiveView) {
     return (from === 'garden' && to === 'grid') || (from === 'grid' && to === 'garden')
 }
 
+// The outgoing scene stays opaque under Grid in either direction.
+export function gridBackdrop(from: ArchiveView, to: ArchiveView) {
+    const other = from === 'grid' ? to : to === 'grid' ? from : null
+    return other === 'spatial' || other === 'garden' ? other : undefined
+}
+
 // Draw all four arcs in CSS pixels. The open edge joins the rail on the
 // half-pixel baseline, even for a tab whose width isn't an integer.
 export function tabContour(width: number, height: number) {
