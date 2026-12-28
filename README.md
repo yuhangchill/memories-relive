@@ -18,7 +18,7 @@ The project begins with a phone photograph. A reconstruction turns the visible s
 
 ## Three ways into the archive
 
-**Garden** brings fragments from different places into one space. Orbit the collection, move two objects next to one another, or open a single object to follow its annotations.
+**Garden** brings fragments from different places into one space. Orbit the collection to compare surfaces, then open a single object to follow its annotations.
 
 **Grid** keeps the photographs, titles and contributors together. Choose **Save Memory** to contribute a photograph, inspect the reconstruction and give it a name.
 
@@ -43,7 +43,7 @@ The browser uses Next.js, React Three Fiber and Three.js to draw point clouds an
 2. The server stores the image and full PLY in Vercel Blob alongside smaller samples for individual and collective viewing. These are single-image estimates. Hidden surfaces and physical dimensions remain uncertain.
 3. Confirmation saves the record in Neon Postgres. Each trace has a position in the object's coordinate system, a label and a description. The [three example objects](src/data/memories.json) include hand-placed traces.
 
-**Before contributing** — Use a photograph you can share. Processing and public file storage begin before confirmation. Originals can contain location data. The visibility setting controls display in Garden and does not restrict access to the stored files or the archive API.
+**Before contributing** — Use a photograph you can share. Processing and public file storage begin before confirmation. Originals can contain location data. The visibility setting does not restrict access to the stored files or the archive API.
 
 </details>
 
@@ -69,6 +69,6 @@ Open [localhost:3000](http://localhost:3000). The seed records have no GPS coord
 | `MODAL_MLSHARP_ENDPOINT_URL` | The deployed reconstruction endpoint for new contributions |
 | `OPENAI_API_KEY` | Optional title and description suggestions |
 
-To check the application locally, run `node --import tsx --test tests/*.test.ts` and `npm run build`. Keep service credentials out of version control.
+Run `npm run build` to check the production build. Keep service credentials out of version control.
 
 </details>
