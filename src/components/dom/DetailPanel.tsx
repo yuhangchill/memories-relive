@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '@/store'
 import { MapboxMemoryMap } from '@/components/dom/MapboxMemoryMap'
+import { MemoryImage } from './MemoryImage'
+import { originalImageUrl } from '@/lib/memoryImages'
 import { motion, AnimatePresence } from 'framer-motion'
 import { FileText, Image as ImageIcon, MapPin, Clock, Info } from 'lucide-react'
 
@@ -13,14 +15,15 @@ import { FileText, Image as ImageIcon, MapPin, Clock, Info } from 'lucide-react'
  * Expanded state: grows vertically to near-full page height.
  */
 export function DetailPanel() {
-    const { viewMode, activeMemoryId, memories } = useStore((s) => s)
-    const activeMemory = memories.find((m) => m.id === activeMemoryId)
+    const viewMode = useStore(s => s.viewMode)
+    const activeMemory = useStore(s => s.memories.find(m => m.id === s.activeMemoryId))
     const activeMemoryList = useMemo(() => activeMemory ? [activeMemory] : [], [activeMemory])
     const [expanded, setExpanded] = useState(() =>
         typeof window === 'undefined' || !window.matchMedia('(max-width: 640px)').matches
     )
 
     if (viewMode !== 'detail' || !activeMemory) return null
+    const original = originalImageUrl(activeMemory.thumbnail_url)
 
     const createdAt = activeMemory.created_at
         ? new Date(activeMemory.created_at).toLocaleDateString('en-US', {
@@ -147,20 +150,21 @@ export function DetailPanel() {
                         {/* Original Image */}
                         <Section icon={<ImageIcon size={13} />} title="Original Image">
                             {activeMemory.thumbnail_url ? (
-                                <div
-                                    className="rounded-xl overflow-hidden"
+                                <a
+                                    href={original && /^(?:\/(?!\/)|https?:\/\/)/i.test(original) ? original : undefined}
+                                    target="_blank" rel="noopener noreferrer" title="Open original file"
+                                    className="block rounded-xl overflow-hidden"
                                     style={{
                                         border: '0.5px solid rgba(255,255,255,0.06)',
                                     }}
                                 >
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
+                                    <MemoryImage variant="detail"
                                         src={activeMemory.thumbnail_url}
                                         alt={activeMemory.title}
                                         className="w-full h-auto object-cover"
                                         style={{ maxHeight: '180px' }}
                                     />
-                                </div>
+                                </a>
                             ) : (
                                 <Placeholder text="No original image" />
                             )}

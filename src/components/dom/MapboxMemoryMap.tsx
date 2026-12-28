@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { MemoryImage } from './MemoryImage'
 import type mapboxgl from 'mapbox-gl'
 import type { MemoryWithTraces } from '@/db'
 import { locationKey, photoLocation, placePreview } from '@/lib/spatial'
@@ -292,8 +293,7 @@ export function MapboxMemoryMap({
                         }}
                     >
                         {hovered.memory.thumbnailUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
+                            <MemoryImage variant="map"
                                 src={hovered.memory.thumbnailUrl}
                                 alt={hovered.memory.title}
                                 style={{

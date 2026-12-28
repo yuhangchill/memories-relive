@@ -1,0 +1,51 @@
+export type ImageVariant = 'grid' | 'map' | 'detail'
+
+// A new thumbnail URL points directly at a JPEG, including for clients that
+// know nothing about variants. All four immutable files share one UUID.
+export const imageFolder = 'thumbnails/v2'
+
+export function variantUrl(original: string, variant: ImageVariant) {
+    return `${original}.${variant}.jpg`
+}
+
+const gridSuffix = '.grid.jpg'
+const publicBlob = /^https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com\/thumbnails\//i
+const generatedGrid = /^v2\/[a-f0-9-]{36}\.[a-z]+\.grid\.jpg$/
+
+export function originalImageUrl(src: string | null | undefined) {
+    if (!src) return undefined
+    return publicBlob.test(src) && generatedGrid.test(src.replace(publicBlob, ''))
+        ? src.slice(0, -gridSuffix.length)
+        : src
+}
+
+// The old uploader only ever wrote a single filename under thumbnails/.
+// Never accept a URL, a nested path or encoded traversal as a Blob key.
+export function validLegacyName(name: string | null): name is string {
+    return !!name && name.length <= 512 && name !== '.' && name !== '..'
+        && !/[\/:\\%?#]/.test(name) && !/\p{Cc}/u.test(name)
+}
+
+export function memoryImageSources(src: string | null | undefined, variant: ImageVariant): string[] {
+    if (!src || !/^(?:\/(?![\/\\])|https?:\/\/|blob:)/i.test(src)) return []
+    // The local seed photos are already small JPEGs. Third-party URLs, if
+    // present, stay browser-only and are never fetched by the image endpoint.
+    if (!publicBlob.test(src)) return [src]
+
+    const original = originalImageUrl(src)!
+    if (original !== src) {
+        const url = variantUrl(original, variant)
+        return url === src ? [src, original] : [url, src, original]
+    }
+
+    try {
+        const name = decodeURIComponent(new URL(src).pathname.slice('/thumbnails/'.length))
+        if (validLegacyName(name)) {
+            const query = new URLSearchParams({ file: name, variant })
+            return [`/api/thumbnail?${query}`, src]
+        }
+    } catch {
+        // Leave malformed old URL escapes to the browser.
+    }
+    return [src]
+}

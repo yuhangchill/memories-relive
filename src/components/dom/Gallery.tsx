@@ -1,6 +1,7 @@
 'use client'
 
 import { memo, useRef, useState, useEffect, useCallback } from 'react'
+import { MemoryImage } from './MemoryImage'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/store'
 import gsap from 'gsap'
@@ -28,10 +29,8 @@ const MemoryTiles = memo(function MemoryTiles() {
                         }}
                         className="tile group relative aspect-[4/3] overflow-hidden rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-colors duration-500 cursor-pointer text-left"
                     >
-                        {/* Thumbnail Image */}
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                            src={mem.thumbnail_url || ''}
+                        <MemoryImage variant="grid"
+                            src={mem.thumbnail_url}
                             alt={mem.title}
                             loading={index < 9 ? 'eager' : 'lazy'}
                             className="absolute inset-0 w-full h-full object-cover opacity-70 group-hover:opacity-100 motion-safe:group-hover:scale-105 transition-[opacity,scale] duration-700 motion-reduce:transition-none ease-out"
@@ -104,8 +103,8 @@ export function Gallery({ active }: { active: boolean }) {
 
     // Handle file selection — generates assets, then shows preview modal
     const handleFile = useCallback(async (file: File) => {
-        const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/bmp', 'image/tiff']
-        if (!validTypes.includes(file.type) && !file.name.match(/\.(jpg|jpeg|png|webp|heic|heif|bmp|tiff)$/i)) {
+        const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/bmp', 'image/tiff', 'image/avif']
+        if (!validTypes.includes(file.type) && !file.name.match(/\.(jpe?g|png|webp|heic|heif|bmp|tiff?|avif)$/i)) {
             setUploadError('Unsupported image format')
             return
         }
@@ -195,7 +194,7 @@ export function Gallery({ active }: { active: boolean }) {
                                 <input
                                     ref={fileInputRef}
                                     type="file"
-                                    accept="image/jpeg,image/png,image/webp,image/heic,.heic,.heif"
+                                    accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,image/bmp,image/tiff,.heic,.heif,.avif"
                                     className="hidden"
                                     onChange={(e) => {
                                         const file = e.target.files?.[0]
