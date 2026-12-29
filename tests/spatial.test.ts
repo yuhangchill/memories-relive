@@ -142,8 +142,10 @@ test('the preview flips below high pins, stays inside a narrow viewport and hide
     assert.equal(placePreview({ ...pin, left: -18 }, viewport, card), null)
 })
 
-test('overlapping pins recover a capped glow that leaves single locations unchanged', () => {
+test('all overlaps use the five-photo halo and singles keep their original appearance', () => {
+    assert.equal(groupGlow(0), 0)
     assert.equal(groupGlow(1), 0)
-    assert.ok(groupGlow(2) > 0 && groupGlow(8) > groupGlow(2))
-    assert.equal(groupGlow(32), groupGlow(1000))
+    for (const count of [2, 5, 12, 32, 1000]) {
+        assert.equal(groupGlow(count), Math.log2(5) / 5)
+    }
 })

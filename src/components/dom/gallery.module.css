@@ -32,25 +32,26 @@
     padding: 5px;
     text-align: left;
     cursor: pointer;
-    background: linear-gradient(145deg, #242426, #171718 58%, #1c1c1d);
+    background: linear-gradient(to bottom, #1b1b1c, #0a0a0a 57%);
     border-radius: 15px;
     box-shadow: 0 5px 12px #0002;
-    color: #f1f1f0;
+    color: #d2d2d1;
     font-family: var(--font-space-grotesk), sans-serif;
     -webkit-tap-highlight-color: transparent;
 }
 
-/* A faint wash of the image's own color under the matte caption. Reuse
-   the decoded source only after load, so offscreen tiles stay lazy. */
+/* Fade the sampled color across the image/caption seam. Only this layer
+   is blurred. The image and text stay in focus. */
 .frame::before {
     content: "";
     position: absolute;
-    z-index: -1;
-    inset: auto -5% -24% -5%;
-    height: 78%;
-    background: var(--reflection, none) center / cover;
+    z-index: 1;
+    inset: auto -5% -48px;
+    height: 166px;
+    background: var(--reflection, none) center 40% / cover;
     filter: blur(26px) saturate(.75);
-    opacity: .22;
+    mask-image: linear-gradient(to top, black 48px, #000a 86px, transparent 158px);
+    opacity: .10;
     pointer-events: none;
 }
 
@@ -58,8 +59,10 @@
     content: "";
     position: absolute;
     inset: 0;
+    z-index: 1;
+    background: linear-gradient(to top, #ffffff0b, #ffffff05 50px, transparent 102px);
     border-radius: inherit;
-    box-shadow: inset 0 1px 0 #ffffff15, inset 0 0 0 1px #ffffff19;
+    box-shadow: inset 0 1px 0 #ffffff12, inset 0 0 0 1px #ffffff17;
     pointer-events: none;
 }
 
@@ -69,7 +72,6 @@
     aspect-ratio: 8 / 5;
     border-radius: 10px;
     background-color: #0a0a0a;
-    box-shadow: 0 1px 0 #ffffff12;
 }
 
 .exposure img {
@@ -80,31 +82,20 @@
 }
 
 .caption {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 13px 13px 10px;
+    position: relative;
+    z-index: 2;
+    display: block;
+    padding: 10px 13px 11px;
 }
 
-.label { display: block; min-width: 0; }
 .title, .author {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.title { font-size: 16px; font-weight: 500; line-height: 21px; letter-spacing: -.015em; }
-.author { margin-top: 3px; font-size: 12px; line-height: 16px; color: #fff9; }
-.number {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    font: 400 11px/1 var(--font-geist-mono), monospace;
-    letter-spacing: .045em;
-    color: #fff8;
-}
-.number::before { content: ""; width: 19px; height: 1px; background: #fff3; }
+.title { font-size: 15px; font-weight: 500; line-height: 20px; letter-spacing: -.01em; }
+.author { margin-top: 3px; font-size: 12px; line-height: 16px; color: #969696; }
 
 .frame:focus-visible {
     outline: 2px solid var(--archive-ink);
@@ -113,12 +104,11 @@
 
 @media (hover: hover) and (pointer: fine) {
     .frame:hover::after { box-shadow: inset 0 1px 0 #ffffff22, inset 0 0 0 1px #ffffff36; }
-    .frame:hover .number { color: var(--archive-ink); }
-    .frame:hover::before { opacity: .30; }
+    .frame:hover::before { opacity: .12; }
 }
 @media (prefers-reduced-motion: no-preference) {
     .exposure img { transition: transform 540ms cubic-bezier(.22,1,.36,1); }
-    .number, .frame::after, .frame::before { transition: color 240ms, box-shadow 240ms, opacity 320ms; }
+    .frame::after, .frame::before { transition: box-shadow 240ms, opacity 320ms; }
     @media (hover: hover) and (pointer: fine) {
         .frame:hover img { transform: scale(1.035); }
     }

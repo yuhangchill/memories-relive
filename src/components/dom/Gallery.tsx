@@ -43,13 +43,8 @@ const MemoryTiles = memo(function MemoryTiles({ onOpen }: OpenProps) {
                             />
                         </span>
                         <span className={styles.caption}>
-                            <span className={styles.label}>
-                                <span className={styles.title}>{mem.title}</span>
-                                <span className={styles.author}>by {mem.creator_name || 'Anonymous'}</span>
-                            </span>
-                            <span aria-hidden="true" className={styles.number}>
-                                {String(index + 1).padStart(3, '0')}
-                            </span>
+                            <span className={styles.title}>{mem.title}</span>
+                            <span className={styles.author}>by {mem.creator_name || 'Anonymous'}</span>
                         </span>
                     </button>
                 ))}

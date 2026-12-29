@@ -95,10 +95,11 @@ export function fallbackOverview(points: Location[]) {
     }
 }
 
-// A group gets one soft halo. Avoid an unbounded additive white patch
-// when dozens of uploads were captured at the same location.
+// Use the five-photo example's halo for every overlap. Counts still
+// influence framing and the list of memories, independently of brightness.
+const overlapGlow = Math.log2(5) / 5
 export function groupGlow(count: number) {
-    return Math.min(1, Math.log2(Math.max(1, count)) / 5)
+    return count > 1 ? overlapGlow : 0
 }
 
 // Match the circular 28px hit areas. Every group stays on a real photo's
