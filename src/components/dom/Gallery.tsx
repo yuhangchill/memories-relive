@@ -7,6 +7,8 @@ import gsap from 'gsap'
 import { Upload, X, Loader2, AlertCircle } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
 import { ArchiveButton } from './ArchiveButton'
+import { cloudGridUrl } from '@/lib/memoryImages'
+import styles from './gallery.module.css'
 import { MemoryImage } from './MemoryImage'
 import controls from './archiveControls.module.css'
 
@@ -17,41 +19,38 @@ type OpenProps = { onOpen: (id: string) => void }
 const MemoryTiles = memo(function MemoryTiles({ onOpen }: OpenProps) {
     const memories = useStore(s => s.memories)
     return (
-        <div data-grid-scroll className="h-full bg-[#0a0a0a] overflow-y-auto px-8 pt-10 pb-24">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto">
+        <div data-grid-scroll className={styles.scroll}>
+            <div className={styles.grid}>
                 {memories.map((mem, index) => (
                     <button
                         key={mem.id}
                         data-memory-id={mem.id}
                         style={{ animationDelay: Math.min(index, 6) * 28 + 'ms' }}
                         onClick={() => onOpen(mem.id)}
-                        className="tile group relative aspect-[4/3] overflow-hidden rounded-lg bg-black/50 border border-white/5 hover:border-white/20 transition-colors duration-500 cursor-pointer text-left"
+                        className={'tile ' + styles.frame}
+                        type="button"
                     >
-                        <MemoryImage variant="grid"
-                            src={mem.thumbnail_url}
-                            alt=""
-                            loading={index < 9 ? 'eager' : 'lazy'}
-                            className="absolute inset-0 w-full h-full object-cover opacity-70 group-hover:opacity-100 motion-safe:group-hover:scale-105 transition-[opacity,scale] duration-700 motion-reduce:transition-none ease-out"
-                        />
-
-                        {/* Gradient Overlay */}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-
-                        {/* Label */}
-                        <div className="absolute bottom-0 left-0 right-0 p-5">
-                            <h2
-                                className="text-lg font-medium tracking-wide text-white/90 group-hover:text-white transition-colors"
-                                style={{ fontFamily: 'var(--font-space-grotesk), sans-serif' }}
-                            >
-                                {mem.title}
-                            </h2>
-                            <span className="text-[11px] text-white/40 group-hover:text-white/60 transition-colors mt-1 inline-block">
-                                by {mem.creator_name || 'Anonymous'}
+                        <span className={styles.exposure}>
+                            <MemoryImage variant="grid"
+                                src={mem.thumbnail_url}
+                                cloud={cloudGridUrl(mem)}
+                                alt=""
+                                loading={index < 9 ? 'eager' : 'lazy'}
+                                onLoad={({ currentTarget: image }) => {
+                                    const frame = image.closest('button')
+                                    frame?.style.setProperty('--reflection', 'url(' + JSON.stringify(image.currentSrc) + ')')
+                                }}
+                            />
+                        </span>
+                        <span className={styles.caption}>
+                            <span className={styles.label}>
+                                <span className={styles.title}>{mem.title}</span>
+                                <span className={styles.author}>by {mem.creator_name || 'Anonymous'}</span>
                             </span>
-                        </div>
-
-                        {/* Hover glow */}
-                        <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 bg-gradient-to-br from-blue-500/5 via-transparent to-purple-500/5 pointer-events-none" />
+                            <span aria-hidden="true" className={styles.number}>
+                                {String(index + 1).padStart(3, '0')}
+                            </span>
+                        </span>
                     </button>
                 ))}
             </div>

@@ -5,6 +5,7 @@ import { memoryImageSources, type ImageVariant } from '@/lib/memoryImages'
 
 type Props = Omit<ComponentPropsWithoutRef<'img'>, 'src' | 'srcSet' | 'alt'> & {
     src: string | null | undefined
+    cloud?: string | null
     alt: string
     variant: ImageVariant
 }
@@ -18,12 +19,12 @@ const placeholder = 'data:image/svg+xml,' + encodeURIComponent(
 
 export function MemoryImage(props: Props) {
     // A reused map popup must start with the preferred source for each photo.
-    return <Photo key={`${props.variant}:${props.src}`} {...props} />
+    return <Photo key={`${props.variant}:${props.src}:${props.cloud}`} {...props} />
 }
 
-function Photo({ src, variant, alt, onError, ...props }: Props) {
+function Photo({ src, cloud, variant, alt, onError, ...props }: Props) {
     const [index, setIndex] = useState(0)
-    const sources = memoryImageSources(src, variant)
+    const sources = memoryImageSources(src, variant, cloud)
     return (
         // eslint-disable-next-line @next/next/no-img-element
         <img

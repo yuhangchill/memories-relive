@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fallbackOverview, groupBounds, groupPins, locationKey, photoLocation, placePreview, spatialOverview } from '../src/lib/spatial'
+import { fallbackOverview, groupBounds, groupGlow, groupPins, locationKey, photoLocation, placePreview, spatialOverview } from '../src/lib/spatial'
 
 test('only valid GPS pairs reach the map, including zero and boundary values', () => {
     assert.deepEqual(photoLocation('0', 0), { latitude: 0, longitude: 0 })
@@ -29,10 +29,10 @@ test('the initial overview leaves extra space and gives every photo a bounded vo
     const balanced = spatialOverview([west, east], 1280, 720)!
     const many = spatialOverview([west, ...Array(80).fill(east)], 1280, 720)!
     assert.equal(balanced.center[0], -95)
-    assert.ok(many.center[0] > -95 && many.center[0] <= -87.5)
+    assert.ok(many.center[0] > -87.5 && many.center[0] <= -82.5)
     assert.equal(many.zoom, balanced.zoom)
     const tightZoom = Math.log2((1280 - 2 * 84) * 360 / (50 * 512))
-    assert.ok(many.zoom < tightZoom - 0.3)
+    assert.ok(many.zoom < tightZoom - 0.55)
     assert.equal(spatialOverview([], 1280, 720), null)
     assert.equal(spatialOverview([east], 0, 720), null)
     assert.ok(spatialOverview([east, east], 390, 620)!.zoom < 11)
@@ -46,7 +46,7 @@ test('density uses projected latitude and keeps distant pins inside portrait and
     const mercator = (lat: number) => Math.atanh(Math.sin(lat * Math.PI / 180)) / (2 * Math.PI)
     const tall = spatialOverview([south, north, north, north], 1280, 720)!
     assert.equal(tall.projection, 'mercator')
-    const expectedY = 0.425 * mercator(south.latitude) + 0.575 * mercator(north.latitude)
+    const expectedY = 0.375 * mercator(south.latitude) + 0.625 * mercator(north.latitude)
     assert.ok(Math.abs(mercator(tall.center[1]) - expectedY) < 1e-8)
     for (const points of [[east, ...Array(80).fill(west)], [north, south, west, east]]) {
         for (const [width, height] of [[390, 740], [812, 282], [1280, 680]]) {
@@ -140,4 +140,10 @@ test('the preview flips below high pins, stays inside a narrow viewport and hide
     assert.deepEqual(placePreview({ ...pin, left: 340 }, viewport, card), { left: 132, top: 36 })
     assert.equal(placePreview({ ...pin, top: 680 }, viewport, card), null)
     assert.equal(placePreview({ ...pin, left: -18 }, viewport, card), null)
+})
+
+test('overlapping pins recover a capped glow that leaves single locations unchanged', () => {
+    assert.equal(groupGlow(1), 0)
+    assert.ok(groupGlow(2) > 0 && groupGlow(8) > groupGlow(2))
+    assert.equal(groupGlow(32), groupGlow(1000))
 })

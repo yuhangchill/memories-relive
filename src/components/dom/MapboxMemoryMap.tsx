@@ -4,7 +4,8 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, use
 import { ArrowUpRight, X, ZoomIn } from 'lucide-react'
 import type mapboxgl from 'mapbox-gl'
 import type { MemoryWithTraces } from '@/db'
-import { fallbackOverview, groupBounds, groupPins, locationKey, photoLocation, placePreview, spatialOverview } from '@/lib/spatial'
+import { cloudGridUrl } from '@/lib/memoryImages'
+import { fallbackOverview, groupBounds, groupGlow, groupPins, locationKey, photoLocation, placePreview, spatialOverview } from '@/lib/spatial'
 import { MemoryImage } from './MemoryImage'
 
 const MAPBOX_TOKEN =
@@ -28,6 +29,7 @@ interface LocatedMemory {
     id: string
     title: string
     thumbnailUrl: string | null
+    cloudUrl: string | null
     latitude: number
     longitude: number
 }
@@ -70,6 +72,7 @@ export function MapboxMemoryMap({
                     id: memory.id,
                     title: memory.title,
                     thumbnailUrl: memory.thumbnail_url,
+                    cloudUrl: cloudGridUrl(memory) ?? null,
                     ...point,
                 }
             })
@@ -336,6 +339,9 @@ export function MapboxMemoryMap({
                 const old = groups.get(memory)
                 if (old?.length === members.length && members.every((item, i) => item === old[i])) continue
                 anchor.hidden = false
+                if (variant === 'spatial') {
+                    anchor.style.setProperty('--density', String(groupGlow(members.length)))
+                }
                 anchor.dataset.active = String(members.some(item => item.id === activeMemoryId))
                 if (members.length > 1) {
                     anchor.setAttribute('aria-label', `${members.length} memories, ${memory.title} and ${members.length - 1} more`)
@@ -428,7 +434,7 @@ export function MapboxMemoryMap({
                                     <button type="button" key={memory.id} className="memory-map-row"
                                         onClick={() => onSelectMemory?.(memory.id)}>
                                         <span className="memory-map-thumb">
-                                            <MemoryImage variant="map" src={memory.thumbnailUrl} alt="" loading="lazy" />
+                                            <MemoryImage variant="map" cloud={memory.cloudUrl} src={memory.thumbnailUrl} alt="" loading="lazy" />
                                         </span>
                                         <span>{memory.title}</span>
                                         <ArrowUpRight size={14} aria-hidden="true" />
@@ -438,7 +444,7 @@ export function MapboxMemoryMap({
                         </>
                     ) : (
                         <div className="memory-map-cover">
-                            <MemoryImage variant="map" src={preview.members[0].thumbnailUrl} alt="" />
+                            <MemoryImage variant="map" cloud={preview.members[0].cloudUrl} src={preview.members[0].thumbnailUrl} alt="" />
                             <div>
                                 <span>{preview.members[0].title}</span>
                                 {preview.members.length > 1 && <span>+{preview.members.length - 1} more</span>}

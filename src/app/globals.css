@@ -124,6 +124,16 @@ body {
   pointer-events: none;
 }
 
+.memory-map-spatial .memory-map-marker[aria-haspopup="dialog"]::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: calc(-6px - 24px * var(--density, 0));
+  background: radial-gradient(circle, #ffffff99, #e8edf468 16%, #c3cbd82b 40%, transparent 72%);
+  opacity: calc(.32 + .62 * var(--density, 0));
+  border-radius: 50%;
+}
+
 .memory-map-marker:focus-visible {
   outline: 1px solid #ffffff99;
   outline-offset: -3px;
@@ -181,8 +191,8 @@ body {
 
 .memory-map-cover {
   position: relative;
-  aspect-ratio: 4 / 3;
-  background: #1a1a1a;
+  aspect-ratio: 8 / 5;
+  background: #0a0a0a;
 }
 
 .memory-map-preview img {
@@ -265,8 +275,8 @@ body {
 
 .memory-map-thumb {
   flex: none;
-  width: 44px;
-  height: 36px;
+  width: 56px;
+  height: 35px;
   overflow: hidden;
   border-radius: 5px;
   background: #202020;

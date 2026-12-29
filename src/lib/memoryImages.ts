@@ -1,3 +1,6 @@
+import seeds from '@/data/memories.json'
+import type { MemoryWithTraces } from '@/db'
+
 export type ImageVariant = 'grid' | 'map' | 'detail'
 
 // A new thumbnail URL points directly at a JPEG, including for clients that
@@ -26,7 +29,29 @@ export function validLegacyName(name: string | null): name is string {
         && !/[\/:\\%?#]/.test(name) && !/\p{Cc}/u.test(name)
 }
 
-export function memoryImageSources(src: string | null | undefined, variant: ImageVariant): string[] {
+type Source = string | null | undefined
+
+export function cloudGridUrl(memory: Pick<MemoryWithTraces, 'model_web_url' | 'model_url' | 'model_full_url' | 'cloud_thumbnail_url'>) {
+    const path = memory.model_web_url || memory.model_url || memory.model_full_url
+    const seed = seeds.find(entry => entry.modelSrc === path)
+    return seed ? '/api/cloud-thumbnails/' + seed.id + gridSuffix : memory.cloud_thumbnail_url
+}
+
+export function validCloudUrl(src: unknown): src is string {
+    return typeof src === 'string' && publicBlob.test(src)
+        && /^cloud-v1\/[a-f0-9-]{36}\.grid\.jpg$/.test(src.replace(publicBlob, ''))
+}
+
+// The photo and cloud have independent identities. Even on image errors,
+// the detail panel must never fall back to a rendered point cloud.
+export function memoryImageSources(src: Source, variant: ImageVariant, cloud?: Source): string[] {
+    const photos = photoSources(src, variant)
+    if (variant === 'detail' || !cloud || !(validCloudUrl(cloud) ||
+        /^\/api\/cloud-thumbnails\/[a-z0-9-]+\.grid\.jpg$/.test(cloud))) return photos
+    return variant === 'grid' ? [cloud, ...photos] : [variantUrl(cloud.slice(0, -gridSuffix.length), 'map'), cloud, ...photos]
+}
+
+function photoSources(src: Source, variant: ImageVariant): string[] {
     if (!src || !/^(?:\/(?![\/\\])|https?:\/\/|blob:)/i.test(src)) return []
     // The local seed photos are already small JPEGs. Third-party URLs, if
     // present, stay browser-only and are never fetched by the image endpoint.

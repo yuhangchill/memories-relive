@@ -6,6 +6,7 @@ export interface PendingMemory {
     title: string
     description: string
     thumbnail_url: string | null
+    cloud_thumbnail_url?: string | null
     model_url: string | null
     model_full_url: string | null
     model_web_url: string | null
@@ -200,6 +201,7 @@ export const useStore = create<AppState>((set, get) => ({
             title: overrides.title,
             description: pending.description,
             thumbnail_url: pending.thumbnail_url,
+            cloud_thumbnail_url: pending.cloud_thumbnail_url ?? null,
             model_url: pending.model_url,
             model_full_url: pending.model_full_url,
             model_web_url: pending.model_web_url,

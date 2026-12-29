@@ -3,6 +3,7 @@ import { put } from '@vercel/blob'
 import { extractExifLocation, isValidPhotoLocation, type PhotoLocation } from '@/lib/exif'
 import { fallbackMemoryMetadata, generateMemoryMetadataFromImage } from '@/lib/memoryMetadata'
 import { maxPhotoBytes, modelPhoto, renderUploadPhotos } from '@/lib/imageProcessing'
+import { storeCloudThumbnail } from '@/lib/storeCloud'
 import { imageFolder, variantUrl } from '@/lib/memoryImages'
 import { addPlySampleSuffix, downsamplePlyBytes } from '@/lib/ply'
 
@@ -17,7 +18,7 @@ import { addPlySampleSuffix, downsamplePlyBytes } from '@/lib/ply'
  * Request: multipart/form-data with 'image' field
  * Returns: {
  *   title, description, model_url, model_full_url, model_web_url, model_garden_url,
- *   thumbnail_url, photo_latitude, photo_longitude, photo_location_source
+ *   thumbnail_url, cloud_thumbnail_url, photo_latitude, photo_longitude, photo_location_source
  * }
  */
 
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
         const photoKey = `${imageFolder}/${crypto.randomUUID()}.${photos.format}`
         const photoOptions = { access: 'public', addRandomSuffix: false, cacheControlMaxAge: 31536000 } as const
         const jpegOptions = { ...photoOptions, contentType: 'image/jpeg' }
-        const [fullPlyBlob, webPlyBlob, gardenPlyBlob, thumbBlob] = await Promise.all([
+        const [fullPlyBlob, webPlyBlob, gardenPlyBlob, thumbBlob, cloudUrl] = await Promise.all([
             put(
                 `models/full/${outputFilename}`,
                 new Blob([plyBytes]),
@@ -142,6 +143,12 @@ export async function POST(request: Request) {
                 { access: 'public', addRandomSuffix: true }
             ),
             put(variantUrl(photoKey, 'grid'), photos.grid, jpegOptions),
+            storeCloudThumbnail(plyBytes).catch(() => {
+                // The existing photo stays available, and the missing cloud
+                // is eligible for the same retry as a legacy contribution.
+                console.warn('[generate] Cloud thumbnail deferred')
+                return null
+            }),
             put(variantUrl(photoKey, 'map'), photos.map, jpegOptions),
             put(variantUrl(photoKey, 'detail'), photos.detail, jpegOptions),
             put(photoKey, original, { ...photoOptions, contentType: original.type }),
@@ -163,6 +170,7 @@ export async function POST(request: Request) {
             model_web_url: webPlyBlob.url,
             model_garden_url: gardenPlyBlob.url,
             thumbnail_url: thumbBlob.url,
+            cloud_thumbnail_url: cloudUrl,
             photo_latitude: photoLocation?.latitude ?? null,
             photo_longitude: photoLocation?.longitude ?? null,
             photo_location_source: photoLocation?.source ?? null,
