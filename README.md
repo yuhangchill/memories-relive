@@ -1,36 +1,16 @@
 # Memories Relived
 
+[memoriesrelived.net](https://memoriesrelived.net/)
+
 **What can a surface remember after we leave?**
 
-[Explore the project](https://memoriesrelived.net/) · [Columbia GSAPP Project Archive](https://gsapp-cdp.github.io/archive/projects/2026/memories-relived/) · [Yuhang Qiu](https://yuhangqiu.net/)
+*Memories Relived* is a participatory archive of everyday life told through the marks left on objects and places. On one patch of wet concrete, two people carved their names and a date. A pigeon walked across it. The footprints and the inscription hardened side by side, though only one was meant to be read.
 
-<p>
-  <img src="public/thumbnails/concrete-surface.jpg" width="32.6%" alt="A fragment of sidewalk reconstructed as a point cloud">
-  <img src="public/thumbnails/indoor-sofa.jpg" width="32.6%" alt="A worn leather sofa suspended against a dark field">
-  <img src="public/thumbnails/gsapp-making.jpg" width="32.6%" alt="A point cloud of a work surface at GSAPP">
-</p>
+![Hurry Pigeon, an annotated point cloud showing pigeon footprints beside names carved into a sidewalk](https://gsapp-cdp.github.io/archive/img/2026/memories-relived/mr-img3.png)
 
-On one slab of concrete, two people carved their names and a date. A pigeon walked across it while it was still wet. The two inscriptions have lasted side by side, though only one was meant to be read.
+For people who move often, keeping an object can be harder than keeping the memory attached to it. A sofa may have to stay behind when a lease ends. The scratches in its leather can still bring back the way a cat used to stretch.
 
-*Memories Relived* is a participatory archive of the marks left by everyday life. For someone who moves often, the sofa may have to stay behind. The scratches in its leather can still call up the particular way a cat used to stretch.
-
-The project begins with a phone photograph. A reconstruction turns the visible surface into a field of colored points. Move around it and the image comes apart at the edges, where the camera could see no further. A short account can be pinned to the precise patch of material that prompted it. The image records a mark. The person who lived with it can tell us why it matters.
-
-## Three ways into the archive
-
-**Garden** brings fragments from different places into one space. Orbit the collection to compare surfaces, then open a single object to follow its annotations.
-
-**Grid** keeps the photographs, titles and contributors together. Choose **Save Memory** to contribute a photograph, inspect the reconstruction and give it a name.
-
-**Spatial** returns each geotagged photograph to the place where it was taken. A single location can hold several accounts.
-
-## About the work
-
-[**Yuhang Qiu**](https://yuhangqiu.net/) · 2026<br>
-MS in Computational Design Practices, Columbia University GSAPP<br>
-Advisor · Chris Woebken
-
-The [project essay and bibliography](https://gsapp-cdp.github.io/archive/projects/2026/memories-relived/) situate the work between material culture, spatial documentation and interactive installation.
+Each contribution begins with a phone photograph. The archive reconstructs the visible surface as a cloud of colored points. Move around it and the image comes apart where the camera could see no further. An annotation pins a story to the very spot that prompted it. The scan records the shape of a scratch. The person who lived with it can tell you why it matters.
 
 ---
 
@@ -72,3 +52,9 @@ Open [localhost:3000](http://localhost:3000). The seed records have no GPS coord
 Run `npm run build` to check the production build. Keep service credentials out of version control.
 
 </details>
+
+---
+
+[**Yuhang Qiu**](https://yuhangqiu.net/) · 2026 · [Columbia GSAPP Project Archive](https://gsapp-cdp.github.io/archive/projects/2026/memories-relived/)<br>
+MS in Computational Design Practices, Columbia University GSAPP<br>
+Advisor · Chris Woebken
