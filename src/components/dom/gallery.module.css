@@ -32,15 +32,17 @@
     padding: 5px;
     text-align: left;
     cursor: pointer;
-    background: #0a0a0a;
+    background:
+        linear-gradient(to bottom, #121213, transparent 15px),
+        linear-gradient(to bottom, #1b1b1c, #0a0a0a 57%);
     border-radius: 15px;
-    box-shadow: 0 7px 12px -9px #0005;
+    box-shadow: 0 5px 12px #0002;
     color: #d2d2d1;
     font-family: var(--font-space-grotesk), sans-serif;
     -webkit-tap-highlight-color: transparent;
 }
 
-/* Blur only the sampled reflections, keeping the image and text in focus. */
+/* Blur only the reflection behind the caption. */
 .frame::before {
     content: "";
     position: absolute;
@@ -62,31 +64,17 @@
     background: linear-gradient(to top, #ffffff0b, #ffffff05 50px, transparent 102px);
     border-radius: inherit;
     box-shadow: inset 0 0 0 1px #ffffff17;
-    mask-image: linear-gradient(to bottom, transparent 6%, #0003 36%, black 65%);
     pointer-events: none;
 }
 
 .exposure {
-    position: relative;
     display: block;
     overflow: hidden;
     aspect-ratio: 8 / 5;
     border-radius: 10px;
     background-color: #0a0a0a;
-    mask-image: linear-gradient(to bottom, transparent, black 14px);
-}
-
-/* Feather the upper reflection into the page before it reaches the corners. */
-.exposure::after {
-    content: "";
-    position: absolute;
-    inset: -28px -6% auto;
-    height: 128px;
-    pointer-events: none;
-    background: var(--reflection, none) center 32% / cover;
-    filter: blur(24px) saturate(.78);
-    opacity: .12;
-    mask-image: radial-gradient(ellipse 60% 76px at 50% 28px, black, #0006 58%, transparent);
+    /* Soften the inner edge only, leaving the outer hairline continuous. */
+    mask-image: linear-gradient(to bottom, transparent, black 3px);
 }
 
 .exposure img {
