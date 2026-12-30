@@ -29,10 +29,10 @@
     isolation: isolate;
     overflow: hidden;
     min-width: 0;
-    padding: 0 0 5px;
+    padding: 5px;
     text-align: left;
     cursor: pointer;
-    background: #0a0a0a;
+    background: linear-gradient(to bottom, #1b1b1c, #0a0a0a 57%);
     border-radius: 15px;
     box-shadow: 0 5px 12px #0002;
     color: #d2d2d1;
@@ -40,7 +40,8 @@
     -webkit-tap-highlight-color: transparent;
 }
 
-/* The caption reflects the bottom of the image. */
+/* Fade the sampled color across the image/caption seam. Only this layer
+   is blurred. The image and text stay in focus. */
 .frame::before {
     content: "";
     position: absolute;
@@ -59,49 +60,18 @@
     position: absolute;
     inset: 0;
     z-index: 1;
-    background:
-        radial-gradient(ellipse 52% 16px at 8% 0, #ffffff07, transparent),
-        radial-gradient(ellipse 26% 14px at 96% 0, #ffffff05, transparent),
-        linear-gradient(to top, #ffffff0b, #ffffff05 50px, transparent 102px);
+    background: linear-gradient(to top, #ffffff0b, #ffffff05 50px, transparent 102px);
     border-radius: inherit;
-    box-shadow: inset 0 0 0 1px #ffffff17;
+    box-shadow: inset 0 1px 0 #ffffff12, inset 0 0 0 1px #ffffff17;
     pointer-events: none;
 }
 
 .exposure {
-    position: relative;
     display: block;
     overflow: hidden;
     aspect-ratio: 8 / 5;
-}
-
-/* Sample the middle of the scan but keep the reflection inside the top 14px. */
-.exposure::after {
-    content: "";
-    position: absolute;
-    inset: -30px -5% auto;
-    height: 68px;
-    background: var(--reflection, none) center 40% / cover;
-    filter: blur(12px) saturate(.85);
-    mask-image: linear-gradient(to bottom, black 30px, #0006 36px, transparent 44px);
-    opacity: .08;
-    pointer-events: none;
-}
-
-/* Two short highlights on the same one-pixel contour as the caption. */
-.exposure::before {
-    content: "";
-    position: absolute;
-    z-index: 1;
-    inset: 0;
-    border-radius: 15px 15px 0 0;
-    padding: 1px;
-    background:
-        linear-gradient(135deg, #ffffff1c, transparent 64px),
-        linear-gradient(225deg, #ffffff11, transparent 46px);
-    mask: linear-gradient(black, black) content-box, linear-gradient(black, black);
-    mask-composite: exclude;
-    pointer-events: none;
+    border-radius: 10px;
+    background-color: #0a0a0a;
 }
 
 .exposure img {
@@ -109,24 +79,13 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    mask-image: linear-gradient(to top, transparent, black 24px);
-}
-
-/* Give isolated scans breathing room. Photo fallbacks fill the same surface. */
-.exposure img[data-point-cloud] {
-    position: relative;
-    top: 5%;
-    width: 92%;
-    height: 92%;
-    margin-inline: auto;
-    mask-image: none;
 }
 
 .caption {
     position: relative;
     z-index: 2;
     display: block;
-    padding: 9px 18px 11px;
+    padding: 10px 13px 11px;
 }
 
 .title, .author {
@@ -144,7 +103,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .frame:hover::after { box-shadow: inset 0 0 0 1px #ffffff24; }
+    .frame:hover::after { box-shadow: inset 0 1px 0 #ffffff22, inset 0 0 0 1px #ffffff36; }
     .frame:hover::before { opacity: .12; }
 }
 @media (prefers-reduced-motion: no-preference) {

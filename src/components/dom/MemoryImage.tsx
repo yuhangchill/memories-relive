@@ -32,7 +32,6 @@ function Photo({ src, cloud, variant, alt, onError, ...props }: Props) {
             loading={variant === 'grid' ? 'lazy' : 'eager'}
             {...props}
             src={sources[index] ?? placeholder}
-            data-point-cloud={variant === 'grid' && cloud && sources[index] === cloud ? '' : undefined}
             alt={alt}
             onError={event => {
                 if (index < sources.length) setIndex(index + 1)
