@@ -201,6 +201,21 @@ test('creator anchors sit on a single plane and keep their distances after tilti
     }
 })
 
+test('wide screens keep depth between creator gardens without aligning them in rows', () => {
+    const creators = Array.from({ length: 22 }, (_, i) => ({ name: String(i), ids: [String(i)] }))
+    creators[0].ids = Array.from({ length: 7 }, (_, i) => 'group-' + i)
+    for (const aspect of [1.6, 2.14, 3.2]) {
+        const { anchors } = planCreatorGardens(creators, aspect)
+        const points = [...anchors.values()]
+        const xs = points.map(([x]) => x)
+        const depths = points.map(([, forward]) => forward)
+        const width = Math.max(...xs) - Math.min(...xs)
+        const depth = Math.max(...depths) - Math.min(...depths)
+        assert.ok(width > depth && width < 1.5 * depth)
+        assert.equal(new Set(depths).size, points.length)
+    }
+})
+
 test('creator and detail cameras visit the original anchors without rearranging the field', () => {
     const creators = [
         { name: 'A', ids: ['a', 'b'] },

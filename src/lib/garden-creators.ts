@@ -75,13 +75,12 @@ const baseScale = 0.26
 const openingDistance = 5.4
 
 // Best-candidate sampling on the ground, not in the projected image.
-// Only the outline of the available area follows the camera frustum.
-function placeGarden(sites: Site[], radius: number, aspect: number, random: () => number) {
+function placeGarden(sites: Site[], radius: number, fieldAspect: number, random: () => number) {
     let best = { x: 0, forward: 0, radius }
     let clearance = 0
     for (let i = 0; i < 96; i++) {
         const forward = random() - 0.5
-        const width = aspect * (0.83 + 0.23 * forward)
+        const width = fieldAspect * (0.83 + 0.23 * forward)
         const x = (random() - 0.5) * width
         let room = Math.min(width / 2 - Math.abs(x), 0.5 - Math.abs(forward)) / (radius + gap / 2)
         for (const site of sites) {
@@ -122,13 +121,16 @@ function fitPlane(points: PlanePoint[], aspect: number, lift = 0) {
 }
 
 export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
+    // The oblique view already compresses depth. Limit the width used to
+    // place collections on wide screens, keeping the actual lens unchanged.
+    const fieldAspect = Math.min(aspect, 1.4)
     const sites: Site[] = []
     const ordered = [...creators].sort((a, b) => b.ids.length - a.ids.length)
     const groups = ordered.map(creator => {
         const { points, radius } = localCloud(creator, aspect)
         const site = sites.length
-            ? placeGarden(sites, radius, aspect, randomFor('place/' + creator.name))
-            : { x: creators.length > 1 ? -0.13 * aspect : 0, forward: 0, radius }
+            ? placeGarden(sites, radius, fieldAspect, randomFor('place/' + creator.name))
+            : { x: creators.length > 1 ? -0.13 * fieldAspect : 0, forward: 0, radius }
         sites.push(site)
         return { ...site, creator, points }
     })
