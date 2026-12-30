@@ -5,13 +5,13 @@ import { Component, useEffect, useEffectEvent, useImperativeHandle, useLayoutEff
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { MathUtils, Vector3 } from 'three'
 import { CameraControls, CameraControlsImpl } from '@react-three/drei'
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Focus, Move, RotateCcw, UsersRound } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Focus, Move, RotateCcw, UsersRound } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
 import { useStore } from '@/store'
 import type { ScanProjection } from '@/lib/archive'
 import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
-import { creatorView, forwardOf, gardenManifest, gardenViewport, planePosition, planCreatorGardens, travelArc,
+import { adjacentGardenChoice, creatorView, forwardOf, gardenManifest, gardenViewport, planePosition, planCreatorGardens, travelArc,
     type CreatorGarden } from '@/lib/garden-creators'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
@@ -360,14 +360,11 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
     const [name, setName] = useState('')
     const stage = useRef<HTMLDivElement>(null)
     const label = useRef<HTMLSpanElement>(null)
-    const available = useMemo(() => creators.map(({ ids }) => ids.some(id => results.get(id))),
-        [creators, results])
-    const creator = creators.find((group, i) => group.name === name && available[i])
-    const entries = useMemo(() => {
-        if (!creator) return allEntries
-        const ids = new Set(creator.ids)
-        return allEntries.filter(entry => ids.has(entry.id))
-    }, [allEntries, creator])
+    const choices = useMemo(() => grouped
+        ? creators.map(({ name, ids }) => ({ value: name, label: name, disabled: !ids.some(id => results.get(id)) }))
+        : allEntries.map(({ id, title }) => ({ value: id, label: title, disabled: false })),
+    [grouped, creators, results, allEntries])
+    const creator = grouped ? creators.find((group, i) => group.name === name && !choices[i].disabled) : undefined
     const [arranging, setArranging] = useState(false)
     const [offsets, setOffsets] = useState(readOffsets)
     const [unsaved, setUnsaved] = useState(false)
@@ -376,12 +373,16 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
     const reduced = !!useReducedMotion()
     const playing = !reduced && !arranging
     const single = creator?.ids.length === 1
-    const index = single ? 0 : entries.findIndex(entry => entry.id === focus)
-    const selected = entries[index]
+    const selectedId = single ? creator.ids[0] : focus
+    const index = allEntries.findIndex(entry => entry.id === selectedId && (!creator || creator.ids.includes(entry.id)))
+    const selected = allEntries[index]
+    // A scan picked directly in the shared space also identifies its creator.
+    const currentCreator = creator ?? (grouped && selected ? creators.find(group => group.ids.includes(selected.id)) : undefined)
+    const choice = (grouped ? currentCreator?.name : selected?.id) ?? ''
     const panoramic = grouped && !selected
     const failed = assets.filter(asset => results.has(asset.id) && !results.get(asset.id)).length
     const pending = assets.length - allEntries.length - failed
-    const count = entries.length
+    const count = allEntries.length
     const overview = () => {
         setFocus(null)
         setReset(v => v + 1)
@@ -391,12 +392,15 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
         setGrouped(byCreator)
         setName(nextName)
         overview()
-        if (!(document.activeElement instanceof HTMLSelectElement)) stage.current?.focus({ preventScroll: true })
+        if (byCreator !== grouped) stage.current?.focus({ preventScroll: true })
     }
-    const step = (delta: number) => {
-        if (single) return
-        const next = index < 0 ? (delta === 1 ? 0 : count - 1) : (index + delta + count) % count
-        setFocus(entries[next].id)
+    function choose(value: string) {
+        if (grouped) switchGarden(true, value)
+        else setFocus(value || null)
+    }
+    function step(delta: -1 | 1) {
+        const next = adjacentGardenChoice(choices, choice, delta)
+        if (next !== undefined) choose(next)
     }
     function save(next: Offsets) {
         setOffsets(next)
@@ -435,9 +439,11 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                     if (creator && (!focus || single)) setName('')
                     overview()
                 }
-                if (arranging || event.target instanceof HTMLSelectElement) return
-                if (event.key === 'ArrowLeft') step(-1)
-                if (event.key === 'ArrowRight') step(1)
+                if (arranging || (!grouped && event.target instanceof HTMLSelectElement)) return
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                    event.preventDefault()
+                    step(event.key === 'ArrowLeft' ? -1 : 1)
+                }
             }}>
             <div ref={stage} className={styles.stage} tabIndex={0} role="group"
                 aria-label={panoramic ? 'Memory garden. Drag to move through the garden, scroll to zoom, or press the arrow keys to explore.'
@@ -465,16 +471,6 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                         <UsersRound size={15} aria-hidden /> By creator
                     </button>
                 </div>}
-                {grouped && <label className={styles.creators}>
-                    <span>{creator?.name ?? 'All creators'}</span><ChevronDown size={15} aria-hidden />
-                    <select aria-label="Choose a creator" value={creator?.name ?? ''}
-                        onChange={event => switchGarden(true, event.target.value)}>
-                        <option value="">All creators</option>
-                        {creators.map(({ name }, i) => <option key={name} value={name} disabled={!available[i]}>
-                            {name}
-                        </option>)}
-                    </select>
-                </label>}
                 <span className={styles.hint} role="status">
                     {arranging ? (unsaved ? 'Layout only saved for this session' : 'Drag a memory to move it · Saved on this device')
                         : pending > 0 ? 'Loading ' + allEntries.length + ' / ' + assets.length
@@ -491,8 +487,6 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                             title="Reset layout" aria-label="Reset layout"><RotateCcw /></ArchiveButton>
                         : <ArchiveButton kind="icon" title="Fit all memories"
                             aria-label="Fit all memories" onClick={() => { setFitAll(true); overview() }}><Focus /></ArchiveButton>}
-                    {creator && <ArchiveButton className={styles.arrange} title="All creators" aria-label="All creators"
-                        onClick={() => switchGarden(true)}><ArrowLeft /><span>All creators</span></ArchiveButton>}
                     {!grouped && <ArchiveButton className={styles.arrange} kind={arranging ? 'primary' : 'secondary'}
                         disabled={pending > 0 && !arranging} aria-pressed={arranging}
                         aria-label={arranging ? 'Done' : 'Arrange'} title={arranging ? 'Done' : 'Arrange'}
@@ -504,18 +498,18 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                         <span>{arranging ? 'Done' : 'Arrange'}</span>
                     </ArchiveButton>}
                 </div>
-                {single && <span className={styles.single} title={selected.title}>{selected.title}</span>}
-                {!arranging && !single && <div className={styles.index}>
-                    <ArchiveButton kind="bare" onClick={() => step(-1)} aria-label="Previous memory"><ChevronLeft /></ArchiveButton>
+                {!arranging && <div className={styles.index}>
+                    <ArchiveButton kind="bare" onClick={() => step(-1)} aria-label={grouped ? 'Previous creator' : 'Previous memory'}><ChevronLeft /></ArchiveButton>
                     <label className={styles.picker}>
                         {!grouped && <span className={styles.number}>{selected ? String(index + 1).padStart(2, '0') + ' / ' : ''}{String(count).padStart(2, '0')}</span>}
-                        <select aria-label="Choose a memory" value={selected?.id ?? ''}
-                            onChange={e => setFocus(e.target.value || null)}>
-                            <option value="">{creator ? creator.name + '’s garden' : 'All memories'}</option>
-                            {entries.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
+                        <select aria-label={grouped ? 'Choose a creator' : 'Choose a memory'} value={choice}
+                            onChange={event => choose(event.target.value)}>
+                            <option value="">{grouped ? 'All creators' : 'All memories'}</option>
+                            {choices.map(({ value, label, disabled }) =>
+                                <option key={value} value={value} disabled={disabled}>{label}</option>)}
                         </select>
                     </label>
-                    <ArchiveButton kind="bare" onClick={() => step(1)} aria-label="Next memory"><ChevronRight /></ArchiveButton>
+                    <ArchiveButton kind="bare" onClick={() => step(1)} aria-label={grouped ? 'Next creator' : 'Next memory'}><ChevronRight /></ArchiveButton>
                 </div>}
                 {!arranging && selected && <ArchiveButton className={styles.open} kind="primary"
                     aria-label={'Open ' + selected.title} title={'Open ' + selected.title} onClick={() => onOpen(selected.id)}>

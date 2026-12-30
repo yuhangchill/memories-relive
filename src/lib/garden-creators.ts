@@ -4,6 +4,16 @@ import { fieldOfView, frameGarden, gardenAsset, scanEnvelope, tilt, type GardenA
 
 export type CreatorGarden = { name: string; ids: string[] }
 
+// The overview is a menu destination. Arrows cycle only through content
+// that's ready to display, in the same order as the menu.
+export function adjacentGardenChoice(options: { value: string; disabled: boolean }[], current: string, direction: -1 | 1) {
+    const ready = options.filter(option => !option.disabled)
+    if (!ready.length) return
+    const index = ready.findIndex(option => option.value === current)
+    const next = index < 0 ? (direction === 1 ? 0 : ready.length - 1) : (index + direction + ready.length) % ready.length
+    return ready[next].value
+}
+
 // Reserve a place for each public scan before downloads start. A name is the
 // only identity the archive records, including on one-off contributions.
 export function gardenManifest(memories: (GardenMemory & Pick<MemoryWithTraces, 'creator_name'>)[]) {

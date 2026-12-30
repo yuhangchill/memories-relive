@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { arrange, fieldOfView, frameGarden, gardenAsset, openingFrame, planGarden,
     readOffsets, scanBounds, scanEnvelope, type Point } from '../src/lib/garden'
-import { creatorView, forwardOf, gardenManifest, gardenViewport, planeNormal, planePosition, planCreatorGardens, travelArc } from '../src/lib/garden-creators'
+import { adjacentGardenChoice, creatorView, forwardOf, gardenManifest, gardenViewport, planeNormal, planePosition, planCreatorGardens, travelArc } from '../src/lib/garden-creators'
 import { loadScan } from '../src/lib/garden-scan'
 import { GET, generateStaticParams } from '../src/app/api/garden/[id]/route'
 import seeds from '../src/data/memories.json'
@@ -174,6 +174,23 @@ test('creator gardens include every eligible memory once, even for one-off or bl
         { name: '梅', ids: ['b'] },
         { name: 'Anonymous', ids: ['c', 'e'] },
     ])
+})
+
+test('garden arrows step through ready creators or individual memories in menu order', () => {
+    const groups = [
+        { value: 'Ana', disabled: false },
+        { value: 'Bo', disabled: true },
+        { value: 'Cam', disabled: false },
+    ]
+    assert.equal(adjacentGardenChoice(groups, '', 1), 'Ana')
+    assert.equal(adjacentGardenChoice(groups, '', -1), 'Cam')
+    assert.equal(adjacentGardenChoice(groups, 'Ana', 1), 'Cam')
+    assert.equal(adjacentGardenChoice(groups, 'Cam', 1), 'Ana')
+    assert.equal(adjacentGardenChoice(groups, 'Ana', -1), 'Cam')
+    assert.equal(adjacentGardenChoice([groups[1]], '', 1), undefined)
+    const memories = ['a1', 'a2', 'c1'].map(value => ({ value, disabled: false }))
+    assert.equal(adjacentGardenChoice(memories, 'a1', 1), 'a2')
+    assert.equal(adjacentGardenChoice(memories, 'a1', -1), 'c1')
 })
 
 test('creator anchors sit on a single plane and keep their distances after tilting it', () => {
