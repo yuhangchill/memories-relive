@@ -6,7 +6,7 @@
 
 *Memories Relived* is a participatory archive of everyday life told through the marks left on objects and places. On one patch of wet concrete, two people carved their names and a date. A pigeon walked across it. The footprints and the inscription hardened side by side, though only one was meant to be read.
 
-<a href="docs/hurry-pigeon.png"><img src="docs/hurry-pigeon.png" width="440" alt="Hurry Pigeon, an annotated point cloud showing pigeon footprints beside names carved into a sidewalk"></a>
+<a href="docs/hurry-pigeon.png"><img src="docs/hurry-pigeon.png" alt="Hurry Pigeon, an annotated point cloud showing pigeon footprints beside names carved into a sidewalk"></a>
 
 For people who move often, keeping an object can be harder than keeping the memory attached to it. A sofa may have to stay behind when a lease ends. The scratches in its leather can still bring back the way a cat used to stretch.
 
