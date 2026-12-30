@@ -3,7 +3,7 @@
 import { Component, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo,
     useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Vector3 } from 'three'
+import { MathUtils, Vector3 } from 'three'
 import { CameraControls, CameraControlsImpl } from '@react-three/drei'
 import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Focus, Move, RotateCcw, UsersRound } from 'lucide-react'
 import { useReducedMotion } from 'framer-motion'
@@ -11,7 +11,7 @@ import { useStore } from '@/store'
 import type { ScanProjection } from '@/lib/archive'
 import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
-import { gardenManifest, planCreatorGardens, type CreatorGarden } from '@/lib/garden-creators'
+import { creatorView, gardenManifest, planCreatorGardens, type CreatorGarden } from '@/lib/garden-creators'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
 import { CreatorHover } from './CreatorSpace'
@@ -67,13 +67,14 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
     // order only determines which scan we start near, never the next framing.
     const selection = selected?.id
     const extent = selected?.scan.extent
+    const field = useMemo(() => creators && planCreatorGardens(creators, aspect), [creators, aspect])
     const { positions, overview, scales, baseScale } = useMemo(() => {
-        if (creators) {
+        if (field) {
             const focus = selection && extent ? { id: selection, extent } : undefined
-            return planCreatorGardens(creator ? [creator] : creators, aspect, focus)
+            return creatorView(field, aspect, creator, focus)
         }
         return { ...planGarden(assets.map(a => a.id), aspect, offsets), scales: undefined, baseScale: 1 }
-    }, [assets, aspect, offsets, creators, creator, selection, extent])
+    }, [assets, aspect, offsets, field, creator, selection, extent])
     const [firstId] = useState(entries[0].id)
     const anchor = positions.get(firstId)
     const subject = !creators && (selected ?? (assets.length === 1 ? entries[0] : undefined))
@@ -82,6 +83,8 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         : overview
     const panoramic = !!creators && !selection
     const previous = useRef<{ selection?: string; reset: number } | null>(null)
+    const travel = useRef({ from: new Vector3(), elapsed: 0 })
+    const progress = useRef(1)
     const elapsed = useRef<number | null>(null)
     const phase = useRef(0)
     const resumeAfter = useRef(0)
@@ -99,12 +102,6 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         }
     }, [camera, positions, selection])
 
-    function intensity(id: string) {
-        if (creators) return positions.has(id) ? 1 : 0
-        if (selection && selection !== id) return 0.035
-        return 1
-    }
-
     function takeControl() {
         elapsed.current = null
         resumeAfter.current = performance.now() + 5000
@@ -119,13 +116,19 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         previous.current = { selection, reset }
         elapsed.current = null
         if (keepView) return
+        progress.current = initial || reduced || arranging ? 1 : 0
+        travel.current.elapsed = 0
+        view.getTarget(travel.current.from, false)
         view.normalizeRotations()
         view.zoomTo(1, !initial && !reduced)
-        // Pan and zoom the entire plane together. Orbit only in detail or Together.
-        view.mouseButtons.left = panoramic ? ACTION.TRUCK : ACTION.ROTATE
-        view.mouseButtons.middle = view.mouseButtons.wheel = panoramic ? ACTION.ZOOM : ACTION.DOLLY
-        view.touches.one = panoramic ? ACTION.TOUCH_TRUCK : ACTION.TOUCH_ROTATE
-        view.touches.two = panoramic ? ACTION.TOUCH_ZOOM_TRUCK : ACTION.TOUCH_DOLLY_TRUCK
+        // The overview owns its framing. No mouse or touch drag can truck it.
+        view.mouseButtons.left = panoramic ? ACTION.NONE : ACTION.ROTATE
+        view.mouseButtons.right = creators ? ACTION.NONE : ACTION.TRUCK
+        view.mouseButtons.middle = panoramic ? ACTION.NONE : ACTION.DOLLY
+        view.mouseButtons.wheel = panoramic ? ACTION.ZOOM : ACTION.DOLLY
+        view.touches.one = panoramic ? ACTION.NONE : ACTION.TOUCH_ROTATE
+        view.touches.two = panoramic ? ACTION.TOUCH_ZOOM : creators ? ACTION.TOUCH_DOLLY : ACTION.TOUCH_DOLLY_TRUCK
+        view.touches.three = creators ? ACTION.NONE : ACTION.TOUCH_TRUCK
         if (initial && anchor && !selection && !creators && assets.length > 1 && !reduced && !arranging) {
             elapsed.current = 0
             const { target: [a, b, c], distance: d } = openingFrame(overview, anchor, assets.length, 0)
@@ -158,6 +161,16 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         }
         if (!playing) return
         invalidate()
+        // Drive the camera and scans with the same clock, even on a slow GPU.
+        if (progress.current < 1) {
+            const route = travel.current
+            route.elapsed += Math.min(dt, 0.08)
+            const t = progress.current = MathUtils.smoothstep(route.elapsed, 0, 0.6)
+            if (creators) {
+                view.moveTo(MathUtils.lerp(route.from.x, x, t), MathUtils.lerp(route.from.y, y, t),
+                    MathUtils.lerp(route.from.z, z, t), false)
+            }
+        }
         if (view.currentAction || panoramic) return
         if (elapsed.current !== null && anchor) {
             elapsed.current += step
@@ -184,16 +197,17 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
             <CameraControls ref={controls} enabled={!arranging} minDistance={0.55}
                 minZoom={0.5} maxZoom={8}
                 azimuthRotateSpeed={0.45} polarRotateSpeed={0.45}
-                maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : 0.45}
+                maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : creators ? 0.36 : 0.45}
                 minPolarAngle={0.15} maxPolarAngle={Math.PI - 0.15}
                 onControlStart={takeControl} onControl={takeControl} />
             {active && creators && scales && !creator && !selected && <CreatorHover label={label} creators={creators}
                 positions={positions} scales={scales} entries={entries} />}
             {entries.map((entry, i) => {
-                const scale = scales?.get(entry.id) ?? 1
+                const scale = scales ? scales.get(entry.id) ?? 0 : 1
                 return <GardenCloud key={entry.id} center={positions.get(entry.id) ?? overview.target} scan={entry.scan} order={i}
                     onFormed={() => formed.current.add(entry.id)}
-                    intensity={intensity(entry.id)} playing={playing}
+                    intensity={!creators && selection && selection !== entry.id ? 0.035 : 1} playing={playing}
+                    visit={creators && (selection || creator) ? overview.target : undefined} progress={progress}
                     exhibition={panoramic && positions.has(entry.id)} scale={scale}
                     exposure={panoramic && !creator ? Math.min(1.4, Math.max(0.32, scale / baseScale)) : 1}
                     arranging={arranging} onSelect={() => onSelect(entry.id)}
@@ -351,8 +365,8 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                 if (event.key === 'ArrowLeft') step(-1)
                 if (event.key === 'ArrowRight') step(1)
             }}>
-            <div ref={stage} className={styles.stage} tabIndex={0} role="group"
-                aria-label={panoramic ? "Memory garden. Drag to pan, scroll to zoom, or press the arrow keys to explore."
+            <div ref={stage} className={styles.stage} tabIndex={0} role="group" data-fixed={panoramic}
+                aria-label={panoramic ? "Memory garden. Select a memory, scroll to zoom, or press the arrow keys to explore."
                     : "Memory garden. Drag to orbit, scroll to zoom, or press the arrow keys to explore."}>
                 <CanvasBoundary>
                     <Canvas flat camera={{ fov: fieldOfView, near: 0.04, far: 600, position: [0, 0, 9] }}
@@ -391,7 +405,7 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                     {arranging ? (unsaved ? 'Layout only saved for this session' : 'Drag a memory to move it · Saved on this device')
                         : pending > 0 ? 'Loading ' + allEntries.length + ' / ' + assets.length
                         : failed ? <ArchiveButton onClick={retry}>Retry {failed} missing {failed === 1 ? 'scan' : 'scans'}</ArchiveButton>
-                        : <>{panoramic ? 'Drag to pan' : 'Drag to orbit'}
+                        : <>{panoramic ? 'Select a memory' : 'Drag to orbit'}
                             <span className={styles.desktop}> · Scroll to zoom</span>
                             <span className={styles.touch}> · Pinch to zoom</span></>}
                 </span>

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { CloudData, Point, Scan } from '@/lib/garden'
+import { passingSpace } from '@/lib/garden-creators'
 
 // A scan's color stays attached to its point. Depth testing and unfiltered,
 // pixel-aligned squares leave small gaps through which the next layer appears.
@@ -75,7 +76,7 @@ function Pixels({ data, intensity, exposure, playing, order, mask = false, onFor
         uniforms.intensity.value = !playing || Math.abs(light - intensity) < 0.002 ? intensity : light
         if (uniforms.intensity.value !== intensity) invalidate()
         cloud.visible = uniforms.intensity.value > 0
-        if (!cloud.visible) return
+        if (!cloud.visible || !cloud.parent?.visible) return
 
         cloud.getWorldPosition(center)
         const distance = Math.max(0.1, center.distanceTo(camera.position))
@@ -105,6 +106,8 @@ interface CloudProps {
     onFormed?: () => void
     scan: Scan
     center: Point
+    visit?: Point
+    progress: RefObject<number>
     order: number
     playing: boolean
     exhibition: boolean
@@ -116,39 +119,51 @@ interface CloudProps {
     onDrag: (delta: Point) => void
 }
 
-export function GardenCloud({ scan, center, order, playing, intensity, exhibition, scale, exposure,
+export function GardenCloud({ scan, center, visit, progress, order, playing, intensity, exhibition, scale, exposure,
     arranging, onSelect, onDrag, onFormed }: CloudProps) {
     const group = useRef<THREE.Group>(null)
     const drag = useRef<{ plane: THREE.Plane; offset: THREE.Vector3; pointer: number } | null>(null)
     const invalidate = useThree(s => s.invalidate)
     // Raycast only a representative subset instead of hundreds of thousands of vertices.
     const proxy = useMemo(() => scan.positions.subarray(0, 2400 * 3), [scan])
-    const target = useMemo(() => new THREE.Vector3(...center), [center])
-    const visible = useRef(false)
+    const aspect = useThree(s => s.size.width / Math.max(1, s.size.height))
+    const previous = useRef<{ visit?: Point; scale: number } | null>(null)
+    const motion = useRef<{
+        start: THREE.Vector3; end: THREE.Vector3; size: number
+    } | null>(null)
 
-    // Fade outgoing scans in place. When switching between two solo scans
-    // the next one fades up at the same centre, without crossing the field.
+    // Enter and leave from distinct positions along the camera's route.
+    // Both scans retain their point colours as they pass.
     useLayoutEffect(() => {
-        if (intensity > 0 && (!visible.current || !playing)) {
-            group.current!.position.copy(target)
-            group.current!.scale.setScalar(scale)
-        }
-        visible.current = intensity > 0
-    }, [playing, target, scale, intensity])
-    useFrame(({ camera }, dt) => {
-        if (!playing || !visible.current) return
         const object = group.current!
-        const step = 1 - Math.exp(-8 * Math.min(dt, 0.08))
-        if (!object.position.equals(target)) {
-            object.position.lerp(target, step)
-            if (object.position.distanceToSquared(target) < 0.000001) object.position.copy(target)
+        const last = previous.current
+        previous.current = { visit, scale }
+        if (!last || !playing || (!last.scale && !scale)) {
+            motion.current = null
+            object.visible = scale > 0
+            object.position.fromArray(center)
+            object.scale.setScalar(scale)
+            return
         }
+        const extra = new THREE.Vector3()
+        if (last.visit && visit) extra.fromArray(passingSpace(last.visit, visit, aspect))
+        const end = scale ? new THREE.Vector3(...center) : object.position.clone().sub(extra)
+        if (!object.visible) object.position.copy(end).add(extra)
+        motion.current = { start: object.position.clone(), end, size: object.scale.x }
+    }, [playing, center, scale, visit, aspect])
+
+    useFrame(({ camera }) => {
+        const move = motion.current
+        if (!move) return
+        const object = group.current!
+        const t = progress.current
+        object.position.lerpVectors(move.start, move.end, t)
         // While the overview lens resets, avoid magnifying the close-up twice.
         const targetScale = exhibition ? scale : scale / Math.max(1, camera.zoom)
-        if (object.scale.x !== targetScale) {
-            const next = THREE.MathUtils.lerp(object.scale.x, targetScale, step)
-            object.scale.setScalar(Math.abs(next - targetScale) < 0.0001 ? targetScale : next)
-        }
+        const size = THREE.MathUtils.lerp(move.size, targetScale, t)
+        object.scale.setScalar(size)
+        object.visible = size > 0.001
+        if (t === 1 && targetScale === scale) motion.current = null
     }, -0.5)
 
     function start(event: ThreeEvent<PointerEvent>) {
@@ -193,7 +208,7 @@ export function GardenCloud({ scan, center, order, playing, intensity, exhibitio
             {exhibition && <mesh visible={false} onClick={select}>
                 <planeGeometry args={[2 * scan.extent[0], 2 * scan.extent[1]]} />
             </mesh>}
-            {intensity === 1 && <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onClick={select}>
+            {scale > 0 && intensity === 1 && <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onClick={select}>
                 <bufferGeometry>
                     <bufferAttribute attach="attributes-position" args={[proxy, 3]} />
                 </bufferGeometry>

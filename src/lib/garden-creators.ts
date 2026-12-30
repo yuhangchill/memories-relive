@@ -83,19 +83,13 @@ function placeGarden(sites: Site[], radius: number, aspect: number, random: () =
     return best
 }
 
-// All creator views share a camera and a plane, including solo scans. The
-// composition changes by moving and scaling the scans within that frame.
 const overview = { target: [0, 0, 0] as Point, distance: 9 }
+const slope = Math.tan(fieldOfView * Math.PI / 360)
+const frameHeight = 2 * overview.distance * slope
 
-export function planCreatorGardens(creators: CreatorGarden[], aspect: number, focus?: { id: string; extent: Point }) {
+export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
     const positions = new Map<string, Point>()
     const scales = new Map<string, number>()
-    if (focus) {
-        const { distance } = frameGarden([{ center: overview.target, extent: focus.extent }], aspect, 1.25)
-        positions.set(focus.id, overview.target)
-        scales.set(focus.id, overview.distance / distance)
-        return { positions, scales, overview, baseScale: overview.distance / distance }
-    }
 
     const sites: Site[] = []
     const ordered = [...creators].sort((a, b) => b.ids.length - a.ids.length)
@@ -117,8 +111,8 @@ export function planCreatorGardens(creators: CreatorGarden[], aspect: number, fo
                 Math.hypot(site.x - other.x, site.y - other.y))
         }
     }
-    // Fit the full silhouettes, not their centres. This balances the space
-    // above the small distant groups and below the much larger foreground.
+    // Leave a little more space under the foreground. Limit the lift
+    // against the top edge of the nearest possible point in every scan.
     const items = groups.flatMap(({ x, y, scale, creator, points }) =>
         creator.ids.map((id, i) => ({
             id, scale,
@@ -126,11 +120,53 @@ export function planCreatorGardens(creators: CreatorGarden[], aspect: number, fo
             extent: scanEnvelope.map(value => value * scale) as Point,
         })))
     const { target, distance } = frameGarden(items, aspect, 1.05)
-    const slope = Math.tan(fieldOfView * Math.PI / 360)
     const baseScale = overview.distance / Math.max(distance, height / (2 * slope))
+    let lift = creators.length > 1 ? frameHeight * 0.048 : 0
+    for (const { center, extent } of items) {
+        const top = (center[1] - target[1] + extent[1]) * baseScale
+        const limit = (overview.distance - extent[2] * baseScale) * slope
+        lift = Math.min(lift, Math.max(0, limit * 0.9 - top))
+    }
     for (const { id, center, scale } of items) {
-        positions.set(id, [(center[0] - target[0]) * baseScale, (center[1] - target[1]) * baseScale, 0])
+        positions.set(id, [(center[0] - target[0]) * baseScale, (center[1] - target[1]) * baseScale + lift, 0])
         scales.set(id, scale * baseScale)
     }
     return { positions, scales, overview, baseScale }
+}
+
+// Preserve the direction of each memory on the map. Compress the camera's
+// route in x and y, keeping z fixed even for the most distant silhouettes.
+export function creatorView(field: ReturnType<typeof planCreatorGardens>, aspect: number,
+    creator?: CreatorGarden, focus?: { id: string; extent: Point }) {
+    if (!creator && !focus) return field
+    const ids = focus ? [focus.id] : creator!.ids
+    const target: Point = [0, 0, 0]
+    for (const id of ids) {
+        const [x, y] = field.positions.get(id)!
+        target[0] += 0.56 * x / ids.length
+        target[1] += 0.56 * y / ids.length
+    }
+    const frame = { ...overview, target }
+    if (focus) {
+        const { distance } = frameGarden([{ center: target, extent: focus.extent }], aspect, 1.25)
+        const scale = overview.distance / distance
+        return { positions: new Map([[focus.id, target]]), scales: new Map([[focus.id, scale]]),
+            overview: frame, baseScale: scale }
+    }
+    const garden = planCreatorGardens([creator!], aspect)
+    for (const p of garden.positions.values()) {
+        p[0] += target[0]
+        p[1] += target[1]
+    }
+    return { ...garden, overview: frame }
+}
+
+// Adjacent scans within a single cluster can be only a few pixels apart.
+// Give their silhouettes room to pass without extending the camera route.
+export function passingSpace(from: Point, to: Point, aspect: number): Point {
+    const x = to[0] - from[0], y = to[1] - from[1]
+    const span = Math.hypot(x / aspect, y)
+    if (span < 1e-6) return [0, 0, 0]
+    const extra = Math.max(0, 0.44 * frameHeight / span - 1)
+    return [x * extra, y * extra, 0]
 }

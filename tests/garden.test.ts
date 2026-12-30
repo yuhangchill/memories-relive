@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { arrange, fieldOfView, frameGarden, gardenAsset, openingFrame, planGarden,
     readOffsets, scanBounds, scanEnvelope, type Point } from '../src/lib/garden'
-import { gardenManifest, planCreatorGardens } from '../src/lib/garden-creators'
+import { creatorView, gardenManifest, passingSpace, planCreatorGardens } from '../src/lib/garden-creators'
 import { loadScan } from '../src/lib/garden-scan'
 import { GET, generateStaticParams } from '../src/app/api/garden/[id]/route'
 import seeds from '../src/data/memories.json'
@@ -204,31 +204,45 @@ test('creator perspective comes from scale while every group stays on the same p
     }
 })
 
-test('switching from any creator or memory to another uses a single centred camera', () => {
+test('creator navigation visits distinct nearby targets in the direction of the original scans', () => {
     const creators = [
         { name: 'A', ids: ['a', 'b'] },
         { name: 'B', ids: ['c'] },
         { name: 'C', ids: ['d'] },
     ]
     for (const aspect of [0.58, 1, 2.14]) {
-        const { overview } = planCreatorGardens(creators, aspect)
+        const field = planCreatorGardens(creators, aspect)
+        const height = 2 * field.overview.distance * Math.tan(fieldOfView * Math.PI / 360)
+        const visits = new Map<string, Point>()
         for (const creator of creators) {
-            const personal = planCreatorGardens([creator], aspect)
-            assert.deepEqual(personal.overview, overview)
+            const personal = creatorView(field, aspect, creator)
             assert.deepEqual([...personal.positions.keys()], creator.ids)
             for (const id of creator.ids) {
                 const extent: Point = [0.7, 1.4, 0.9]
-                const solo = planCreatorGardens(creators, aspect, { id, extent })
-                assert.deepEqual(solo.overview, overview)
-                assert.deepEqual([...solo.positions], [[id, overview.target]])
-                const closeUp = frameGarden([{ center: overview.target, extent }], aspect, 1.25)
-                assert.ok(Math.abs(overview.distance / solo.scales.get(id)! - closeUp.distance) < 1e-8)
+                const solo = creatorView(field, aspect, creator, { id, extent })
+                const { target, distance } = solo.overview
+                assert.equal(distance, field.overview.distance)
+                assert.deepEqual([...solo.positions], [[id, target]])
+                assert.equal(target[2], 0)
+                const closeUp = frameGarden([{ center: target, extent }], aspect, 1.25)
+                assert.ok(Math.abs(distance / solo.scales.get(id)! - closeUp.distance) < 1e-8)
+                for (const [other, from] of visits) {
+                    const dx = target[0] - from[0], dy = target[1] - from[1]
+                    const span = Math.hypot(dx / aspect, dy) / height
+                    assert.ok(span > 0 && span < 0.8)
+                    const a = field.positions.get(other)!, b = field.positions.get(id)!
+                    assert.ok(dx * (b[0] - a[0]) + dy * (b[1] - a[1]) > 0)
+                    const [px, py] = passingSpace(from, target, aspect)
+                    assert.ok(Math.hypot((dx + px) / aspect, dy + py) / height >= 0.43)
+                    assert.deepEqual(passingSpace(target, from, aspect).map(Math.abs), [Math.abs(px), Math.abs(py), 0])
+                }
+                visits.set(id, target)
             }
         }
     }
 })
 
-test('creator gardens stay separate, vertically centred and in frame across reloads', () => {
+test('creator gardens stay separate, lifted and in frame across reloads', () => {
     const creators = [1, 6, 3, 1, 2, 1, 20, 1, 1, 1].map((count, i) => ({
         name: 'Garden ' + i, ids: Array.from({ length: count }, (_, j) => i + '/' + j),
     }))
@@ -259,6 +273,8 @@ test('creator gardens stay separate, vertically centred and in frame across relo
                 }
             }
         }
-        assert.ok(Math.abs(top + bottom) < 1e-8)
+        const height = 2 * overview.distance * Math.tan(fieldOfView * Math.PI / 360)
+        const lift = (top + bottom) / (2 * height)
+        assert.ok(lift > 0 && lift <= 0.049)
     }
 })
