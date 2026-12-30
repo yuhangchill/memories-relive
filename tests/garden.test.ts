@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { arrange, fieldOfView, frameGarden, gardenAsset, openingFrame, planGarden,
     readOffsets, scanBounds, scanEnvelope, type Point } from '../src/lib/garden'
-import { creatorView, gardenManifest, passingSpace, planCreatorGardens } from '../src/lib/garden-creators'
+import { creatorView, gardenManifest, orbitBounds, orbitDistance, planCreatorGardens, travelArc } from '../src/lib/garden-creators'
 import { loadScan } from '../src/lib/garden-scan'
 import { GET, generateStaticParams } from '../src/app/api/garden/[id]/route'
 import seeds from '../src/data/memories.json'
-import { Float32BufferAttribute } from 'three'
+import { Float32BufferAttribute, PerspectiveCamera, Vector3 } from 'three'
 
 const legacy = { id: 'one', visibility: 'public', model_garden_url: null, model_url: seeds[0].modelSrc,
     model_web_url: null, model_full_url: null, traces: [] }
@@ -176,35 +176,38 @@ test('creator gardens include every eligible memory once, even for one-off or bl
     ])
 })
 
-test('creator perspective comes from scale while every group stays on the same plane', () => {
+// Project back to the reference view to check the composition independently
+// of the amount of parallax the 3D scene has on orbit.
+function project(plan: ReturnType<typeof planCreatorGardens>, id: string) {
+    const [x, y, z] = plan.positions.get(id)!
+    const k = plan.overview.distance / (plan.overview.distance - z)
+    return { x: x * k, y: y * k, z, scale: plan.scales.get(id)! * k }
+}
+
+test('both the field and each collection have real depth with a bounded range', () => {
     const creators = [
         { name: 'A', ids: ['a', 'b', 'c'] },
         { name: 'B', ids: ['d', 'e'] },
         ...Array.from({ length: 12 }, (_, i) => ({ name: String(i), ids: [String(i)] })),
     ]
     for (const aspect of [0.6, 2.2]) {
-        const { positions, scales, overview } = planCreatorGardens(creators, aspect)
+        const field = planCreatorGardens(creators, aspect)
         const sites = creators.map(({ ids }) => {
-            const points = ids.map(id => positions.get(id)!)
-            const scale = scales.get(ids[0])!
-            assert.ok(ids.every(id => scales.get(id) === scale))
-            assert.ok(points.every(p => p[2] === 0))
-            const heights = points.map(p => p[1])
-            return { y: (Math.min(...heights) + Math.max(...heights)) / 2, scale }
+            const points = ids.map(id => project(field, id))
+            if (ids.length > 1) assert.ok(new Set(points.map(p => p.z)).size > 1)
+            const ys = points.map(p => p.y)
+            return { y: (Math.min(...ys) + Math.max(...ys)) / 2, scale: points[0].scale, z: points[0].z }
         }).sort((a, b) => a.y - b.y)
         const front = sites[0], back = sites.at(-1)!
-        // Identical scans should project at visibly different sizes, even
-        // after the camera is fitted to the whole collection.
-        const magnification = front.scale / back.scale
-        assert.ok(magnification > (aspect < 1 ? 3.5 : 5))
-        assert.ok(sites.every((site, i) => !i || site.scale <= sites[i - 1].scale))
+        assert.ok(front.z > 1 && back.z < -1)
+        assert.ok(sites.every(site => Math.abs(site.z) < field.overview.distance / 3))
+        assert.ok(front.scale / back.scale > (aspect < 1 ? 3.5 : 5))
         const single = planCreatorGardens([creators[2]], aspect)
         assert.deepEqual(single.positions.get('0'), single.overview.target)
-        assert.deepEqual(single.overview, overview)
     }
 })
 
-test('creator navigation visits distinct nearby targets in the direction of the original scans', () => {
+test('creator and detail cameras visit the original anchors without rearranging the field', () => {
     const creators = [
         { name: 'A', ids: ['a', 'b'] },
         { name: 'B', ids: ['c'] },
@@ -212,33 +215,36 @@ test('creator navigation visits distinct nearby targets in the direction of the 
     ]
     for (const aspect of [0.58, 1, 2.14]) {
         const field = planCreatorGardens(creators, aspect)
-        const height = 2 * field.overview.distance * Math.tan(fieldOfView * Math.PI / 360)
-        const visits = new Map<string, Point>()
+        const original = structuredClone(field)
         for (const creator of creators) {
             const personal = creatorView(field, aspect, creator)
-            assert.deepEqual([...personal.positions.keys()], creator.ids)
             for (const id of creator.ids) {
+                const center = field.positions.get(id)!
                 const extent: Point = [0.7, 1.4, 0.9]
-                const solo = creatorView(field, aspect, creator, { id, extent })
-                const { target, distance } = solo.overview
-                assert.equal(distance, field.overview.distance)
-                assert.deepEqual([...solo.positions], [[id, target]])
-                assert.equal(target[2], 0)
-                const closeUp = frameGarden([{ center: target, extent }], aspect, 1.25)
-                assert.ok(Math.abs(distance / solo.scales.get(id)! - closeUp.distance) < 1e-8)
-                for (const [other, from] of visits) {
-                    const dx = target[0] - from[0], dy = target[1] - from[1]
-                    const span = Math.hypot(dx / aspect, dy) / height
-                    assert.ok(span > 0 && span < 0.8)
-                    const a = field.positions.get(other)!, b = field.positions.get(id)!
-                    assert.ok(dx * (b[0] - a[0]) + dy * (b[1] - a[1]) > 0)
-                    const [px, py] = passingSpace(from, target, aspect)
-                    assert.ok(Math.hypot((dx + px) / aspect, dy + py) / height >= 0.43)
-                    assert.deepEqual(passingSpace(target, from, aspect).map(Math.abs), [Math.abs(px), Math.abs(py), 0])
-                }
-                visits.set(id, target)
+                const view = creatorView(field, aspect, creator, { id, extent })
+                assert.deepEqual(view.target, center)
+                assert.ok(view.distance > 0 && view.distance <= field.overview.distance)
+                const fit = frameGarden([{ center, extent }], aspect, 1.25)
+                assert.ok(Math.abs(view.distance / view.magnification - fit.distance) < 1e-8)
+                const scale = field.scales.get(id)!
+                const height = (personal.distance + personal.target[2] - center[2] - scale * scanEnvelope[2])
+                    * Math.tan(fieldOfView * Math.PI / 360)
+                assert.ok(Math.abs(personal.target[0] - center[0]) + scale * scanEnvelope[0] < height * aspect)
+                assert.ok(Math.abs(personal.target[1] - center[1]) + scale * scanEnvelope[1] < height)
             }
         }
+        assert.deepEqual(field, original)
+    }
+})
+
+test('nearby visits move directly and long crossings keep both anchors in frame at the midpoint', () => {
+    assert.equal(travelArc([0.5, 0.2, 0.3], 1, 2, 2), 0)
+    for (const aspect of [0.6, 1, 2.14]) {
+        const delta: Point = [5 * aspect, 4, 3]
+        const arc = travelArc(delta, aspect, 2, 3)
+        assert.equal(arc, travelArc([-delta[0], -4, -3], aspect, 3, 2))
+        const halfHeight = (2.5 + arc - Math.abs(delta[2]) / 2) * Math.tan(fieldOfView * Math.PI / 360)
+        assert.ok(halfHeight > delta[1] / 2 && halfHeight * aspect > delta[0] / 2)
     }
 })
 
@@ -261,14 +267,15 @@ test('creator gardens stay separate, lifted and in frame across reloads', () => 
                 const halfHeight = depth * Math.tan(fieldOfView * Math.PI / 360)
                 assert.ok(Math.abs(x) + radius < halfHeight * aspect)
                 assert.ok(Math.abs(y) + radius < halfHeight)
-                top = Math.max(top, y + radius)
-                bottom = Math.min(bottom, y - radius)
+                const a = project(plan, id)
+                top = Math.max(top, a.y + a.scale * scanEnvelope[1])
+                bottom = Math.min(bottom, a.y - a.scale * scanEnvelope[1])
                 for (const other of creators) {
                     if (group === other) continue
                     for (const neighbor of other.ids) {
-                        const [nx, ny] = positions.get(neighbor)!
-                        const otherRadius = scanEnvelope[0] * plan.scales.get(neighbor)!
-                        assert.ok(Math.hypot(nx - x, ny - y) > radius + otherRadius + 2 * plan.baseScale)
+                        const b = project(plan, neighbor)
+                        const radii = scanEnvelope[0] * (a.scale + b.scale)
+                        assert.ok(Math.hypot(b.x - a.x, b.y - a.y) > radii + 2 * plan.baseScale)
                     }
                 }
             }
@@ -276,5 +283,30 @@ test('creator gardens stay separate, lifted and in frame across reloads', () => 
         const height = 2 * overview.distance * Math.tan(fieldOfView * Math.PI / 360)
         const lift = (top + bottom) / (2 * height)
         assert.ok(lift > 0 && lift <= 0.049)
+    }
+})
+
+test('a full orbit keeps the pivot fixed and the unzoomed field visible on phone and desktop', () => {
+    const creators = Array.from({ length: 22 }, (_, i) => ({ name: String(i), ids: [String(i)] }))
+    for (const aspect of [0.62, 2.14]) {
+        const field = planCreatorGardens(creators, aspect)
+        const bounds = orbitBounds(field, field.overview.target)
+        const camera = new PerspectiveCamera(fieldOfView, aspect, 0.04, 600)
+        const point = new Vector3()
+        for (const polar of [0.36, Math.PI / 2, 2.62]) {
+            for (let i = 0; i < 16; i++) {
+                const azimuth = i * Math.PI / 8
+                const distance = orbitDistance(bounds, aspect, azimuth, polar, field.overview.distance)
+                camera.position.setFromSphericalCoords(distance, polar, azimuth)
+                camera.lookAt(0, 0, 0)
+                camera.updateMatrixWorld()
+                point.set(0, 0, 0).project(camera)
+                assert.ok(Math.hypot(point.x, point.y) < 1e-8)
+                for (const corner of bounds) {
+                    point.fromArray(corner).project(camera)
+                    assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && point.z < 1)
+                }
+            }
+        }
     }
 })

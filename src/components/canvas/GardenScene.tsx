@@ -11,7 +11,7 @@ import { useStore } from '@/store'
 import type { ScanProjection } from '@/lib/archive'
 import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
-import { creatorView, gardenManifest, planCreatorGardens, type CreatorGarden } from '@/lib/garden-creators'
+import { creatorView, gardenManifest, orbitBounds, orbitDistance, planCreatorGardens, travelArc, type CreatorGarden } from '@/lib/garden-creators'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
 import { CreatorHover } from './CreatorSpace'
@@ -68,22 +68,24 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
     const selection = selected?.id
     const extent = selected?.scan.extent
     const field = useMemo(() => creators && planCreatorGardens(creators, aspect), [creators, aspect])
-    const { positions, overview, scales, baseScale } = useMemo(() => {
-        if (field) {
-            const focus = selection && extent ? { id: selection, extent } : undefined
-            return creatorView(field, aspect, creator, focus)
-        }
-        return { ...planGarden(assets.map(a => a.id), aspect, offsets), scales: undefined, baseScale: 1 }
-    }, [assets, aspect, offsets, field, creator, selection, extent])
+    const layout = useMemo(() => field ?? planGarden(assets.map(a => a.id), aspect, offsets),
+        [assets, aspect, offsets, field])
+    const { positions, overview } = layout
+    const framing = useMemo(() => {
+        if (field) return creatorView(field, aspect, creator, selection && extent ? { id: selection, extent } : undefined)
+        const subject = selected ?? (assets.length === 1 ? entries[0] : undefined)
+        const frame = subject ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect) : overview
+        return { ...frame, magnification: 0 }
+    }, [field, aspect, creator, selection, extent, selected, assets.length, entries, positions, overview])
+    const { target: [x, y, z], distance } = framing
+    const members = useMemo(() => creator && new Set(creator.ids), [creator])
     const [firstId] = useState(entries[0].id)
     const anchor = positions.get(firstId)
-    const subject = !creators && (selected ?? (assets.length === 1 ? entries[0] : undefined))
-    const { target: [x, y, z], distance } = subject
-        ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect)
-        : overview
     const panoramic = !!creators && !selection
-    const previous = useRef<{ selection?: string; reset: number } | null>(null)
-    const travel = useRef({ from: new Vector3(), elapsed: 0 })
+    const bounds = useMemo(() => field && panoramic && orbitBounds(field, framing.target, creator),
+        [field, panoramic, framing.target, creator])
+    const previous = useRef<{ selection?: string; reset: number; grouped: boolean } | null>(null)
+    const travel = useRef({ from: new Vector3(), elapsed: 0, distance: 0, arc: 0, duration: 0, manual: false })
     const progress = useRef(1)
     const elapsed = useRef<number | null>(null)
     const phase = useRef(0)
@@ -95,14 +97,17 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         const point = new Vector3()
         return (id: string) => {
             const center = positions.get(id)
-            if (!center || (selection && selection !== id)) return null
+            if (!center || (selection && selection !== id) || (members && !members.has(id))) return null
             point.fromArray(center).project(camera)
             if (point.z < -1 || point.z > 1 || !Number.isFinite(point.x + point.y)) return null
             return { x: (point.x + 1) / 2, y: (1 - point.y) / 2 }
         }
-    }, [camera, positions, selection])
+    }, [camera, positions, selection, members])
 
     function takeControl() {
+        if (controls.current?.currentAction === ACTION.DOLLY || controls.current?.currentAction === ACTION.TOUCH_DOLLY) {
+            travel.current.manual = true
+        }
         elapsed.current = null
         resumeAfter.current = performance.now() + 5000
     }
@@ -113,32 +118,51 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         // Layout effects may be replayed before the first animation frame.
         const initial = !previous.current || elapsed.current === 0
         const keepView = arranging && !previous.current?.selection && previous.current?.reset === reset
-        previous.current = { selection, reset }
+        const last = previous.current
+        previous.current = { selection, reset, grouped: !!creators }
         elapsed.current = null
         if (keepView) return
         progress.current = initial || reduced || arranging ? 1 : 0
-        travel.current.elapsed = 0
-        view.getTarget(travel.current.from, false)
+        const route = travel.current
+        route.elapsed = 0
+        route.manual = false
+        route.distance = view.distance
+        view.getTarget(route.from, false)
+        const delta = new Vector3(x, y, z).sub(route.from).applyQuaternion(camera.quaternion.clone().invert())
+        const visiting = creators && last?.grouped && last.selection && selection
+        route.arc = visiting ? travelArc(delta.toArray(), aspect, route.distance, distance) : 0
+        route.duration = 0.57 + Math.min(0.33, delta.length() * 0.045)
         view.normalizeRotations()
         view.zoomTo(1, !initial && !reduced)
-        // The overview owns its framing. No mouse or touch drag can truck it.
-        view.mouseButtons.left = panoramic ? ACTION.NONE : ACTION.ROTATE
+        // Orbit the field, cluster or individual scan. Keep the pivot fixed
+        // even on a two-finger gesture or a secondary mouse drag.
+        view.mouseButtons.left = ACTION.ROTATE
         view.mouseButtons.right = creators ? ACTION.NONE : ACTION.TRUCK
-        view.mouseButtons.middle = panoramic ? ACTION.NONE : ACTION.DOLLY
+        view.mouseButtons.middle = creators ? ACTION.NONE : ACTION.DOLLY
         view.mouseButtons.wheel = panoramic ? ACTION.ZOOM : ACTION.DOLLY
-        view.touches.one = panoramic ? ACTION.NONE : ACTION.TOUCH_ROTATE
+        view.touches.one = ACTION.TOUCH_ROTATE
         view.touches.two = panoramic ? ACTION.TOUCH_ZOOM : creators ? ACTION.TOUCH_DOLLY : ACTION.TOUCH_DOLLY_TRUCK
         view.touches.three = creators ? ACTION.NONE : ACTION.TOUCH_TRUCK
         if (initial && anchor && !selection && !creators && assets.length > 1 && !reduced && !arranging) {
             elapsed.current = 0
             const { target: [a, b, c], distance: d } = openingFrame(overview, anchor, assets.length, 0)
             view.setLookAt(a, b, c + d, a, b, c, false)
+        } else if (creators) {
+            // A pick from the far side must stay on that side. Only entering
+            // the mode or explicitly fitting the scene resets the bearing.
+            if (!last?.grouped || (reset !== last.reset && !selection)) {
+                view.rotateTo(0, Math.PI / 2, progress.current < 1)
+            }
+            if (progress.current === 1) {
+                view.moveTo(x, y, z, false)
+                view.distance = distance
+            }
         } else {
             view.setLookAt(x, y, z + distance, x, y, z, !initial && !reduced && !arranging)
         }
         phase.current = 0
         resumeAfter.current = performance.now() + 1200
-    }, [x, y, z, distance, reset, arranging, reduced, selection, anchor, overview, assets.length, creators, panoramic])
+    }, [x, y, z, distance, reset, arranging, reduced, selection, anchor, overview, assets.length, creators, panoramic, camera, aspect, creator])
 
     // Run before CameraControls updates the camera (-1). An input event can
     // interrupt the shot at any frame, including while more scans arrive.
@@ -159,16 +183,25 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
             (elapsed.current === null || elapsed.current >= openingDuration(assets.length) * 0.72)) {
             onComposed()
         }
+        const radius = bounds ? orbitDistance(bounds, aspect, view.azimuthAngle, view.polarAngle, distance) : distance
+        if (bounds && progress.current === 1) view.distance = radius
         if (!playing) return
         invalidate()
         // Drive the camera and scans with the same clock, even on a slow GPU.
         if (progress.current < 1) {
             const route = travel.current
             route.elapsed += Math.min(dt, 0.08)
-            const t = progress.current = MathUtils.smoothstep(route.elapsed, 0, 0.6)
+            const t = progress.current = MathUtils.smoothstep(route.elapsed, 0, route.duration)
             if (creators) {
                 view.moveTo(MathUtils.lerp(route.from.x, x, t), MathUtils.lerp(route.from.y, y, t),
                     MathUtils.lerp(route.from.z, z, t), false)
+                // For long crossings, widen the lens instead of sending the
+                // camera all the way back to the overview and in again.
+                const base = MathUtils.lerp(route.distance, radius, t)
+                const extra = route.arc * 4 * t * (1 - t)
+                const orbit = base + Math.min(2.2, route.arc) * 4 * t * (1 - t)
+                if (!route.manual) view.distance = orbit
+                if (route.arc > 0) view.zoomTo(orbit / (base + extra), false)
             }
         }
         if (view.currentAction || panoramic) return
@@ -200,16 +233,20 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
                 maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : creators ? 0.36 : 0.45}
                 minPolarAngle={0.15} maxPolarAngle={Math.PI - 0.15}
                 onControlStart={takeControl} onControl={takeControl} />
-            {active && creators && scales && !creator && !selected && <CreatorHover label={label} creators={creators}
-                positions={positions} scales={scales} entries={entries} />}
+            {active && creators && field && !creator && !selected && <CreatorHover label={label} creators={creators}
+                positions={positions} scales={field.scales} entries={entries} />}
             {entries.map((entry, i) => {
-                const scale = scales ? scales.get(entry.id) ?? 0 : 1
-                return <GardenCloud key={entry.id} center={positions.get(entry.id) ?? overview.target} scan={entry.scan} order={i}
+                const center = positions.get(entry.id)!
+                const scale = field?.scales.get(entry.id) ?? 1
+                const member = !members || members.has(entry.id)
+                const focus = selection === entry.id
+                const size = focus && field ? framing.magnification : scale
+                const exposure = field && !creator && !selected
+                    ? MathUtils.clamp(scale * overview.distance / (overview.distance - center[2]) / field.baseScale, 0.32, 1.4) : 1
+                return <GardenCloud key={entry.id} center={center} scan={entry.scan} order={i}
                     onFormed={() => formed.current.add(entry.id)}
-                    intensity={!creators && selection && selection !== entry.id ? 0.035 : 1} playing={playing}
-                    visit={creators && (selection || creator) ? overview.target : undefined} progress={progress}
-                    exhibition={panoramic && positions.has(entry.id)} scale={scale}
-                    exposure={panoramic && !creator ? Math.min(1.4, Math.max(0.32, scale / baseScale)) : 1}
+                    intensity={!member ? 0 : selection && !focus ? (field ? 0.12 : 0.035) : 1} playing={playing}
+                    progress={progress} focused={!!field && focus} exhibition={panoramic && member} scale={size} exposure={exposure}
                     arranging={arranging} onSelect={() => onSelect(entry.id)}
                     onDrag={delta => onMove(entry.id, delta)} />
             })}
@@ -365,9 +402,8 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                 if (event.key === 'ArrowLeft') step(-1)
                 if (event.key === 'ArrowRight') step(1)
             }}>
-            <div ref={stage} className={styles.stage} tabIndex={0} role="group" data-fixed={panoramic}
-                aria-label={panoramic ? "Memory garden. Select a memory, scroll to zoom, or press the arrow keys to explore."
-                    : "Memory garden. Drag to orbit, scroll to zoom, or press the arrow keys to explore."}>
+            <div ref={stage} className={styles.stage} tabIndex={0} role="group"
+                aria-label="Memory garden. Drag to orbit, scroll to zoom, or press the arrow keys to explore.">
                 <CanvasBoundary>
                     <Canvas flat camera={{ fov: fieldOfView, near: 0.04, far: 600, position: [0, 0, 9] }}
                         gl={{ antialias: false, alpha: false }} dpr={[1, 2]} frameloop="demand"
@@ -405,7 +441,7 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                     {arranging ? (unsaved ? 'Layout only saved for this session' : 'Drag a memory to move it · Saved on this device')
                         : pending > 0 ? 'Loading ' + allEntries.length + ' / ' + assets.length
                         : failed ? <ArchiveButton onClick={retry}>Retry {failed} missing {failed === 1 ? 'scan' : 'scans'}</ArchiveButton>
-                        : <>{panoramic ? 'Select a memory' : 'Drag to orbit'}
+                        : <>Drag to orbit
                             <span className={styles.desktop}> · Scroll to zoom</span>
                             <span className={styles.touch}> · Pinch to zoom</span></>}
                 </span>

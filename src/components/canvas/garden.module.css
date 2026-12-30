@@ -26,7 +26,6 @@
 }
 
 .stage:active { cursor: grabbing; }
-.stage[data-fixed=true] { cursor: default; }
 .garden[data-arranging=true] .stage { cursor: move; }
 .garden[data-grouped=true] { background: #000; }
 .garden[data-grouped=true] .stage { top: 52px; }

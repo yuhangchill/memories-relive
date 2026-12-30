@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, type RefObject } from 'react'
 import { useThree } from '@react-three/fiber'
-import { Vector3 } from 'three'
+import { Box3, Raycaster, Vector2, Vector3 } from 'three'
 import type { Point, Scan } from '@/lib/garden'
 import type { CreatorGarden } from '@/lib/garden-creators'
 
@@ -15,43 +15,34 @@ interface Props {
 export function CreatorHover({ label, creators, positions, scales, entries }: Props) {
     const camera = useThree(s => s.camera)
     const canvas = useThree(s => s.gl.domElement)
-    // Treat the space between points and between scans in a cluster as part
-    // of the same target. Individual point hits are too sparse for hover.
+    // Use the same 3D volumes as the clickable scans. Even at the back of
+    // the garden, an overlapping nearer object should get the credit.
     const bounds = useMemo(() => {
         const scans = new Map(entries.map(e => [e.id, e.scan]))
-        return creators.flatMap(({ name, ids }) => {
-            let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity
-            for (const id of ids) {
-                const scan = scans.get(id)
-                if (!scan) continue
-                const [x, y] = positions.get(id)!
-                const scale = scales.get(id)!
-                left = Math.min(left, x - scan.extent[0] * scale)
-                right = Math.max(right, x + scan.extent[0] * scale)
-                bottom = Math.min(bottom, y - scan.extent[1] * scale)
-                top = Math.max(top, y + scan.extent[1] * scale)
-            }
-            if (!Number.isFinite(bottom)) return []
-            const z = positions.get(ids[0])![2]
-            return [{ name, start: new Vector3(left, top, z), end: new Vector3(right, bottom, z) }]
-        })
+        return creators.flatMap(({ name, ids }) => ids.flatMap(id => {
+            const scan = scans.get(id)
+            if (!scan) return []
+            const center = new Vector3(...positions.get(id)!)
+            const size = new Vector3(...scan.extent).multiplyScalar(2 * scales.get(id)!)
+            return [{ name, box: new Box3().setFromCenterAndSize(center, size) }]
+        }))
     }, [creators, entries, positions, scales])
 
-    // Only a pointer move can reveal a name. Idle frames and late downloads
-    // must not move the credit or toggle its visibility.
+    // Recalculate only on pointer movement, so the name never follows an
+    // idle camera or flickers between sparse points of the same scan.
     const pick = useEffectEvent((x: number, y: number, width: number, height: number) => {
-        const point = new Vector3()
-        for (const box of bounds) {
-            point.copy(box.start).project(camera)
-            if (point.z < -1 || point.z > 1) continue
-            const left = (1 + point.x) * width / 2
-            const top = (1 - point.y) * height / 2
-            point.copy(box.end).project(camera)
-            const right = (1 + point.x) * width / 2
-            const bottom = (1 - point.y) * height / 2
-            if (x >= left - 5 && x <= right + 5 && y >= top - 5 && y <= bottom + 5) return box.name
+        const raycaster = new Raycaster()
+        raycaster.setFromCamera(new Vector2(2 * x / width - 1, 1 - 2 * y / height), camera)
+        const hit = new Vector3()
+        let distance = Infinity, name = ''
+        for (const item of bounds) {
+            if (!raycaster.ray.intersectBox(item.box, hit)) continue
+            const depth = hit.distanceToSquared(camera.position)
+            if (depth >= distance) continue
+            name = item.name
+            distance = depth
         }
-        return ''
+        return name
     })
 
     useEffect(() => {
