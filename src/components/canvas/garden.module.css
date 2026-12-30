@@ -142,7 +142,6 @@
     min-width: 0;
     height: 42px;
     text-overflow: ellipsis;
-    font-size: 15px;
 }
 
 @media (pointer: coarse) {
@@ -161,7 +160,7 @@
     .caption { grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); }
     .index { justify-content: center; gap: 0; }
     .picker { gap: 0; }
-    .picker select { max-width: min(46vw, calc(100vw - 270px)); font-size: 14px; }
+    .picker select { max-width: min(46vw, calc(100vw - 270px)); }
     .number { display: none; }
     .hint { font-size: 11px; }
     .toolbar { margin-top: 10px; gap: 6px; font-size: 12px; }

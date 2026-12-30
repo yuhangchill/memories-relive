@@ -17,6 +17,7 @@ import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
 import { CreatorSpace } from './CreatorSpace'
 import { ArchiveButton } from '@/components/dom/ArchiveButton'
+import archiveControls from '@/components/dom/archiveControls.module.css'
 import styles from './garden.module.css'
 
 const { ACTION } = CameraControlsImpl
@@ -502,7 +503,8 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                     <ArchiveButton kind="bare" onClick={() => step(-1)} aria-label={grouped ? 'Previous creator' : 'Previous memory'}><ChevronLeft /></ArchiveButton>
                     <label className={styles.picker}>
                         {!grouped && <span className={styles.number}>{selected ? String(index + 1).padStart(2, '0') + ' / ' : ''}{String(count).padStart(2, '0')}</span>}
-                        <select aria-label={grouped ? 'Choose a creator' : 'Choose a memory'} value={choice}
+                        <select className={archiveControls.memoryName}
+                            aria-label={grouped ? 'Choose a creator' : 'Choose a memory'} value={choice}
                             onChange={event => choose(event.target.value)}>
                             <option value="">{grouped ? 'All creators' : 'All memories'}</option>
                             {choices.map(({ value, label, disabled }) =>

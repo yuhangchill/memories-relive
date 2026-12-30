@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArchiveButton } from './ArchiveButton'
+import controls from './archiveControls.module.css'
 import { useStore } from '@/store'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeft, Pencil, Check } from 'lucide-react'
@@ -74,7 +75,7 @@ export function UI({ onClose }: { onClose?: () => void }) {
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0 }}
-                            className="text-center"
+                            className="max-w-full text-center"
                         >
                             <div className="flex items-center justify-center gap-2 pointer-events-auto">
                                 {editing ? (
@@ -88,7 +89,7 @@ export function UI({ onClose }: { onClose?: () => void }) {
                                                 if (e.key === 'Escape') setEditingId(null)
                                             }}
                                             onBlur={commitEdit}
-                                            className="bg-transparent border-b border-white/30 focus:border-white/70 outline-none text-2xl text-white font-thin tracking-wide text-center transition-colors duration-300 min-w-[120px]"
+                                            className={`${controls.memoryName} bg-transparent border-b border-white/30 focus:border-white/70 outline-none text-white text-center transition-colors duration-300 min-w-[120px] max-w-[calc(100vw-64px)]`}
                                             style={{ width: `${Math.max(4, editValue.length) * 1.1}ch` }}
                                         />
                                         <button
@@ -101,7 +102,7 @@ export function UI({ onClose }: { onClose?: () => void }) {
                                     </div>
                                 ) : (
                                     <>
-                                        <h2 className="text-2xl text-white font-thin tracking-wide">
+                                        <h2 className={`${controls.memoryName} text-white wrap-anywhere`}>
                                             {activeMemory.title}
                                         </h2>
                                         <button
