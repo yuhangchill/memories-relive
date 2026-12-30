@@ -168,8 +168,8 @@ function About() {
   return (
     <div className={styles.about}>
       <article>
-        <Image src="/thumbnails/concrete-surface.jpg" unoptimized width={1360} height={871}
-          alt="A point cloud of the sidewalk where a pigeon left its footprints" />
+        <Image src="/about/hurry-pigeon.webp" unoptimized width={1440} height={1368}
+          alt="An angled point cloud of glowing pigeon tracks and names etched into a sidewalk" />
         <div>
           <h2>A pigeon crossed wet concrete. The footprints stayed.</h2>
           <p>Memories Relived collects the marks we leave on the things around us.
