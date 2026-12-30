@@ -1,4 +1,5 @@
 import type { MemoryWithTraces } from '@/db'
+import type { PerspectiveCamera } from 'three'
 import { fieldOfView, frameGarden, gardenAsset, scanEnvelope, tilt, type GardenAsset, type GardenMemory, type Point } from './garden'
 
 export type CreatorGarden = { name: string; ids: string[] }
@@ -72,7 +73,26 @@ export function forwardOf(point: Point) {
 type Site = { x: number; forward: number; radius: number }
 const gap = 2.4
 const baseScale = 0.26
-const openingDistance = 5.4
+// About five and a half wheel steps in from the original 5.4-unit view.
+const openingDistance = 2.11
+
+// Keep the layout and focal length based on the area below the toolbar.
+// A negative offset exposes extra rays above it without moving the image.
+export function gardenViewport(width: number, height: number, extraTop: number) {
+    const frameHeight = Math.max(1, height - extraTop)
+    const aspect = width / frameHeight
+    return {
+        aspect,
+        apply(camera: PerspectiveCamera) {
+            if (extraTop) {
+                camera.setViewOffset(width, frameHeight, 0, frameHeight - height, width, height)
+            } else {
+                camera.aspect = aspect
+                camera.clearViewOffset()
+            }
+        },
+    }
+}
 
 // Best-candidate sampling on the ground, not in the projected image.
 function placeGarden(sites: Site[], radius: number, fieldAspect: number, random: () => number) {

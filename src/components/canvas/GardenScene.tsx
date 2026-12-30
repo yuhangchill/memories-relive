@@ -11,7 +11,7 @@ import { useStore } from '@/store'
 import type { ScanProjection } from '@/lib/archive'
 import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
-import { creatorView, forwardOf, gardenManifest, planePosition, planCreatorGardens, travelArc,
+import { creatorView, forwardOf, gardenManifest, gardenViewport, planePosition, planCreatorGardens, travelArc,
     type CreatorGarden } from '@/lib/garden-creators'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
@@ -64,8 +64,17 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
     const invalidate = useThree(s => s.invalidate)
     const revealTime = useRef(0)
     const formed = useRef(new Set<string>())
-    const size = useThree(s => s.size)
-    const aspect = Math.max(size.width, 1) / Math.max(size.height, 1)
+    const { width, height } = useThree(s => s.size)
+    const dpr = useThree(s => s.viewport.dpr)
+    const extraTop = !creators ? 0 : window.matchMedia('(max-height: 480px)').matches ? 36 : 52
+    const viewport = useMemo(() => gardenViewport(Math.max(1, width), Math.max(1, height), extraTop),
+        [width, height, extraTop])
+    const { aspect } = viewport
+    // Fiber resets the camera aspect on both size and pixel ratio changes.
+    useLayoutEffect(() => {
+        if ('isPerspectiveCamera' in camera) viewport.apply(camera)
+        invalidate()
+    }, [camera, viewport, dpr, invalidate])
     // The manifest fixes every slot before the first worker response. Arrival
     // order only determines which scan we start near, never the next framing.
     const selection = selected?.id

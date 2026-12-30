@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { arrange, fieldOfView, frameGarden, gardenAsset, openingFrame, planGarden,
     readOffsets, scanBounds, scanEnvelope, type Point } from '../src/lib/garden'
-import { creatorView, forwardOf, gardenManifest, planeNormal, planePosition, planCreatorGardens, travelArc } from '../src/lib/garden-creators'
+import { creatorView, forwardOf, gardenManifest, gardenViewport, planeNormal, planePosition, planCreatorGardens, travelArc } from '../src/lib/garden-creators'
 import { loadScan } from '../src/lib/garden-scan'
 import { GET, generateStaticParams } from '../src/app/api/garden/[id]/route'
 import seeds from '../src/data/memories.json'
@@ -299,6 +299,7 @@ test('By creator opens near a collection with more memories beyond the frame', (
     for (const aspect of [0.62, 1, 2.14]) {
         const field = planCreatorGardens(creators, aspect)
         const start = creatorView(field, aspect)
+        assert.ok(start.distance > 1.93 && start.distance < 2.30)
         assert.ok(start.distance < field.overview.distance)
         const camera = new PerspectiveCamera(fieldOfView, aspect, 0.04, 600)
         camera.position.set(...start.target)
@@ -309,6 +310,36 @@ test('By creator opens near a collection with more memories beyond the frame', (
             return Math.abs(x) < 1 && Math.abs(y) < 1 && Math.abs(z) < 1
         })
         assert.ok(visible.length > 1 && visible.length < field.positions.size)
+    }
+})
+
+test('extending the creator view above the toolbar keeps every pixel and picking ray in place', () => {
+    for (const [width, height, top] of [[1400, 679, 52], [390, 678, 52], [844, 250, 36]]) {
+        const viewport = gardenViewport(width, height, top)
+        assert.equal(viewport.aspect, width / (height - top))
+        const before = new PerspectiveCamera(fieldOfView, viewport.aspect, 0.04, 600)
+        const after = new PerspectiveCamera(fieldOfView, width / height, 0.04, 600)
+        const together = after.projectionMatrix.clone()
+        viewport.apply(after)
+        const ray = new Raycaster()
+        for (const zoom of [1, 1.8]) {
+            before.zoom = after.zoom = zoom
+            before.updateProjectionMatrix()
+            after.updateProjectionMatrix()
+            for (const pt of [new Vector3(0, 0, -3), new Vector3(0.17, -0.28, -2), new Vector3(-0.3, 0.8, -5)]) {
+                const a = pt.clone().project(before)
+                const b = pt.clone().project(after)
+                assert.ok(Math.abs((a.x - b.x) * width) < 1e-8)
+                assert.ok(Math.abs(top + (1 - a.y) * (height - top) / 2 - (1 - b.y) * height / 2) < 1e-8)
+                ray.setFromCamera(new Vector2(b.x, b.y), after)
+                assert.ok(ray.ray.distanceToPoint(pt) < 1e-8)
+            }
+            ray.setFromCamera(new Vector2(0, 1 - top / height), after)
+            assert.ok(ray.ray.direction.clone().project(before).y > 1)
+        }
+        after.zoom = 1
+        gardenViewport(width, height, 0).apply(after)
+        assert.deepEqual(after.projectionMatrix, together)
     }
 })
 

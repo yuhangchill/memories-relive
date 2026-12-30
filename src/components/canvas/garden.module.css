@@ -28,7 +28,6 @@
 .stage:active { cursor: grabbing; }
 .garden[data-arranging=true] .stage { cursor: move; }
 .garden[data-grouped=true] { background: #000; }
-.garden[data-grouped=true] .stage { top: 52px; }
 
 .name {
     position: absolute;
@@ -209,7 +208,7 @@
 
 @media (max-height: 480px) {
     .stage { inset-block-end: 0; }
-    .garden[data-grouped=true] .stage { inset-block: 36px; }
+    .garden[data-grouped=true] .stage { inset-block-end: 36px; }
     .modes, .creators { height: 34px; }
     .caption { padding-block: 0 5px; }
     .toolbar { margin-top: 4px; }
