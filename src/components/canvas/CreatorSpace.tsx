@@ -1,22 +1,24 @@
-import { useMemo, type RefObject } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useEffect, useEffectEvent, useMemo, type RefObject } from 'react'
+import { useThree } from '@react-three/fiber'
 import { Vector3 } from 'three'
 import type { Point, Scan } from '@/lib/garden'
 import type { CreatorGarden } from '@/lib/garden-creators'
 
 interface Props {
-    labels: RefObject<HTMLDivElement | null>
+    label: RefObject<HTMLSpanElement | null>
     creators: CreatorGarden[]
     positions: Map<string, Point>
     entries: { id: string; scan: Scan }[]
 }
 
-// A quiet credit below each group. Keep it on the same side of the scans
-// while panning and omit it where there isn't room for the text.
-export function ProjectNames({ labels, creators, positions, entries }: Props) {
+export function CreatorHover({ label, creators, positions, entries }: Props) {
+    const camera = useThree(s => s.camera)
+    const canvas = useThree(s => s.gl.domElement)
+    // Treat the space between points and between scans in a cluster as part
+    // of the same target. Individual point hits are too sparse for hover.
     const bounds = useMemo(() => {
         const scans = new Map(entries.map(e => [e.id, e.scan]))
-        return creators.map(({ ids }) => {
+        return creators.flatMap(({ name, ids }) => {
             let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity
             for (const id of ids) {
                 const scan = scans.get(id)
@@ -27,44 +29,55 @@ export function ProjectNames({ labels, creators, positions, entries }: Props) {
                 bottom = Math.min(bottom, y - scan.extent[1])
                 top = Math.max(top, y + scan.extent[1])
             }
-            if (!Number.isFinite(bottom)) return null
+            if (!Number.isFinite(bottom)) return []
             const z = positions.get(ids[0])![2]
-            // Some scattered points extend beyond the trimmed scan bounds.
-            return {
-                start: new Vector3(left - 0.6, top + 0.6, z),
-                end: new Vector3(right + 0.6, bottom - 0.22, z),
-            }
-        })
+            return [{ name, start: new Vector3(left, top, z), end: new Vector3(right, bottom, z) }]
+        }).sort((a, b) => b.start.z - a.start.z)
     }, [creators, entries, positions])
-    const point = useMemo(() => new Vector3(), [])
 
-    useFrame(({ camera, size }) => {
-        const layer = labels.current
-        if (!layer) return
-        const occupied = bounds.map(box => {
-            if (!box) return null
+    // Only a pointer move can reveal a name. Idle frames and late downloads
+    // must not move the credit or toggle its visibility.
+    const pick = useEffectEvent((x: number, y: number, width: number, height: number) => {
+        const point = new Vector3()
+        for (const box of bounds) {
             point.copy(box.start).project(camera)
-            const left = (1 + point.x) * size.width / 2
-            const top = (1 - point.y) * size.height / 2
+            if (point.z < -1 || point.z > 1) continue
+            const left = (1 + point.x) * width / 2
+            const top = (1 - point.y) * height / 2
             point.copy(box.end).project(camera)
-            return { left, top, right: (1 + point.x) * size.width / 2, bottom: (1 - point.y) * size.height / 2 }
-        })
-        const widths = Array.from(layer.children, el => (el as HTMLElement).offsetWidth)
-        bounds.forEach((_, i) => {
-            const label = layer.children[i] as HTMLElement
-            const box = occupied[i]
-            if (!label || !box) return
-            const left = Math.round((box.left + box.right - widths[i]) / 2)
-            const top = Math.round(box.bottom) + 6
-            const right = left + widths[i], bottom = top + 14
-            const visible = left > 0 && right < size.width && top > 0 && bottom < size.height &&
-                !occupied.some(b => b && left < b.right + 6 && right > b.left - 6 && top < b.bottom + 4 && bottom > b.top - 4)
-            label.style.visibility = visible ? 'visible' : 'hidden'
-            if (visible) {
-                occupied.push({ left, top, right, bottom })
-                label.style.transform = 'translate(' + left + 'px,' + top + 'px)'
-            }
-        })
+            const right = (1 + point.x) * width / 2
+            const bottom = (1 - point.y) * height / 2
+            if (x >= left - 5 && x <= right + 5 && y >= top - 5 && y <= bottom + 5) return box.name
+        }
+        return ''
     })
+
+    useEffect(() => {
+        const tip = label.current
+        if (!tip) return
+        const clear = () => { tip.textContent = '' }
+        const move = (event: PointerEvent) => {
+            if (event.pointerType === 'touch' || event.buttons) return clear()
+            const rect = canvas.getBoundingClientRect()
+            const x = event.clientX - rect.left, y = event.clientY - rect.top
+            const name = pick(x, y, rect.width, rect.height)
+            if (tip.textContent !== name) tip.textContent = name
+            if (!name) return
+            const left = Math.max(4, Math.min(rect.width - tip.offsetWidth - 4, x - tip.offsetWidth / 2))
+            tip.style.transform = 'translate(' + Math.round(left) + 'px,' + Math.round(Math.max(2, y - 35)) + 'px)'
+        }
+        const events = new AbortController()
+        const { signal } = events
+        canvas.addEventListener('pointermove', move, { signal })
+        for (const event of ['pointerleave', 'pointerdown', 'pointercancel', 'wheel']) {
+            canvas.addEventListener(event, clear, { signal, passive: true })
+        }
+        window.addEventListener('blur', clear, { signal })
+        window.addEventListener('resize', clear, { signal })
+        return () => {
+            events.abort()
+            clear()
+        }
+    }, [canvas, label])
     return null
 }

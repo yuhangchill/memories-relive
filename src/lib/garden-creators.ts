@@ -53,19 +53,27 @@ function localCloud({ name, ids }: CreatorGarden, aspect: number) {
 
 type Site = { x: number; y: number; radius: number; scale: number }
 // Leave a little black space even around the smallest distant silhouettes.
-const gap = 1.25
+const gap = 2.6
 
 // Work in units of viewport height. Project the same sloping plane for every
 // site, so the upper part of the frame recedes toward a common horizon.
 function placeGarden(sites: Site[], radius: number, aspect: number, random: () => number) {
     let best = { x: 0, y: 0, radius, scale: 1 }
     let clearance = 0
+    // On tall screens let the back stretch a little higher and keep the
+    // furthest scans large enough to recognise and tap.
+    const narrow = Math.max(0, Math.min(1, (1.35 - aspect) / 0.75))
+    const back = 0.27 + 0.03 * narrow
     for (let i = 0; i < 96; i++) {
-        const x = (random() - 0.5) * aspect
-        const y = 0.35 - 0.79 * random()
-        const scale = 1 - y * 1.42
+        const lateral = random() - 0.5
+        const y = back - (back + 0.43) * random()
+        // Narrow the field toward a vanishing point just right of centre.
+        // Below eye level the nearest gardens can fan out to either edge.
+        const recession = Math.max(0, y) * (1.5 - 0.4 * narrow)
+        const x = (lateral * (1 - recession) + 0.13 * recession) * aspect
+        const scale = 1 - y * (2.8 - 0.8 * narrow)
         const r = radius * scale
-        let room = Math.min(aspect / 2 - Math.abs(x), 0.39 - y, 0.46 + y) / (r + gap / 2)
+        let room = Math.min(aspect / 2 - Math.abs(x), back + 0.07 - y, 0.49 + y) / (r + gap / 2)
         for (const site of sites) {
             room = Math.min(room, Math.hypot(site.x - x, site.y - y) / (site.radius + r + gap))
         }
@@ -84,7 +92,7 @@ export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
         const { points, radius } = localCloud(creator, aspect)
         const site = sites.length
             ? placeGarden(sites, radius, aspect, randomFor('place/' + creator.name))
-            : { x: creators.length > 1 ? -0.065 * aspect : 0, y: 0, radius, scale: 1 }
+            : { x: creators.length > 1 ? -0.13 * aspect : 0, y: 0, radius, scale: 1 }
         sites.push(site)
         return { ...site, creator, points }
     })

@@ -183,7 +183,7 @@ test('creator groups share a receding plane and keep their own scans at one dept
         ...Array.from({ length: 12 }, (_, i) => ({ name: String(i), ids: [String(i)] })),
     ]
     for (const aspect of [0.6, 2.2]) {
-        const { positions } = planCreatorGardens(creators, aspect)
+        const { positions, overview } = planCreatorGardens(creators, aspect)
         const sites = creators.map(({ ids }) => {
             const points = ids.map(id => positions.get(id)!)
             const z = points[0][2]
@@ -192,7 +192,10 @@ test('creator groups share a receding plane and keep their own scans at one dept
             return { y: (Math.min(...heights) + Math.max(...heights)) / 2, z }
         }).sort((a, b) => a.y - b.y)
         const front = sites[0], back = sites.at(-1)!
-        assert.ok(front.z > back.z)
+        // Identical scans should project at visibly different sizes, even
+        // after the camera is fitted to the whole collection.
+        const magnification = (overview.distance - back.z) / (overview.distance - front.z)
+        assert.ok(magnification > (aspect < 1 ? 3.5 : 5))
         for (const site of sites) {
             const t = (site.y - front.y) / (back.y - front.y)
             assert.ok(Math.abs(site.z - (front.z + t * (back.z - front.z))) < 1e-8)
@@ -233,7 +236,7 @@ test('creator gardens remain separate and fit the same overview across reloads',
                         const point = positions.get(neighbor)!
                         const there = project(point)
                         assert.ok(Math.hypot(point[0] - x, point[1] - y, point[2] - z) > 2 * scanEnvelope[0])
-                        assert.ok(Math.hypot(here.x - there.x, here.y - there.y) > here.radius + there.radius + 1)
+                        assert.ok(Math.hypot(here.x - there.x, here.y - there.y) > here.radius + there.radius + 2)
                     }
                 }
             }

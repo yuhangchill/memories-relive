@@ -30,32 +30,23 @@
 .garden[data-grouped=true] { background: #000; }
 .garden[data-grouped=true] .stage { top: 52px; }
 
-.names {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-}
-
 .name {
     position: absolute;
     top: 0;
     left: 0;
-    visibility: hidden;
-    max-width: min(25vw, 128px);
-    font-size: 10px;
+    max-width: min(70vw, 240px);
+    padding: 4px 8px;
+    font-size: 11px;
     line-height: 14px;
     letter-spacing: .025em;
-    color: #ffffff80;
-    text-shadow: 0 1px 4px #000;
+    color: #eee;
+    text-shadow: 0 0 2px #000, 0 1px 4px #000, 0 0 8px #000;
+    background: radial-gradient(ellipse, #000a, transparent 72%);
     pointer-events: none;
 }
 
+.name:empty { display: none; }
 .name, .creators span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-@media (prefers-reduced-motion: no-preference) {
-    .names { animation: loadingStatus 360ms ease 450ms backwards; }
-}
 
 .toolbar, .picker, .index {
     display: flex;
@@ -194,7 +185,6 @@
     .toolbar { margin-top: 10px; gap: 6px; font-size: 12px; }
     .modes button { padding-inline: 10px; }
     .creators { margin-left: auto; padding-inline: 10px 8px; }
-    .name { font-size: 9px; max-width: 22vw; }
     .garden[data-grouped=true] .hint {
         position: absolute;
         top: calc(100% + 4px);

@@ -160,7 +160,7 @@ export function GardenCloud({ scan, center, order, playing, intensity, exhibitio
     const proxy = useMemo(() => scan.positions.subarray(0, 2400 * 3), [scan])
     const target = useMemo(() => new THREE.Vector3(...center), [center])
     const placed = useRef(false)
-    const exposure = exhibition ? THREE.MathUtils.clamp(1 + depth * 1.35, 0.22, 1.35) : 0
+    const exposure = exhibition ? THREE.MathUtils.clamp(1 / (1 - depth), 0.32, 1.4) : 0
 
     // Keep the same points mounted as the two arrangements move apart. During
     // manual placement the pointer owns the group until the drag ends.
@@ -204,17 +204,22 @@ export function GardenCloud({ scan, center, order, playing, intensity, exhibitio
         if (delta.lengthSq() > 0) onDrag(delta.toArray())
     }
 
+    function select(event: ThreeEvent<MouseEvent>) {
+        if (arranging || event.delta > 5) return
+        event.stopPropagation()
+        onSelect()
+    }
+
     return (
         <group ref={group}>
             {exhibition && <Reflection scan={scan} exposure={exposure} />}
             <Pixels data={scan} order={order} playing={playing} intensity={intensity} exposure={exposure} onFormed={onFormed} />
             {scan.highlight && <Pixels data={scan.highlight} order={order} playing={playing} intensity={intensity} exposure={exposure} mask />}
-            {intensity === 1 && <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish}
-                onClick={event => {
-                    if (arranging || event.delta > 5) return
-                    event.stopPropagation()
-                    onSelect()
-                }}>
+            {/* Fill gaps in each scan's hit area without making the whole cluster clickable. */}
+            {exhibition && <mesh visible={false} onClick={select}>
+                <planeGeometry args={[2 * scan.extent[0], 2 * scan.extent[1]]} />
+            </mesh>}
+            {intensity === 1 && <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onClick={select}>
                 <bufferGeometry>
                     <bufferAttribute attach="attributes-position" args={[proxy, 3]} />
                 </bufferGeometry>

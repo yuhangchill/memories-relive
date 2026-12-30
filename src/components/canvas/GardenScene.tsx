@@ -14,7 +14,7 @@ import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, pla
 import { gardenManifest, planCreatorGardens, type CreatorGarden } from '@/lib/garden-creators'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
-import { ProjectNames } from './CreatorSpace'
+import { CreatorHover } from './CreatorSpace'
 import { ArchiveButton } from '@/components/dom/ArchiveButton'
 import styles from './garden.module.css'
 
@@ -29,8 +29,7 @@ interface GardenBridge {
 
 interface GardenProps extends GardenBridge {
     focus: string | null
-    initialGrouped: boolean
-    onFocus: (id: string | null, grouped?: boolean) => void
+    onFocus: (id: string | null) => void
     onOpen: (id: string) => void
 }
 
@@ -45,7 +44,7 @@ interface StageProps extends GardenBridge {
     entries: Entry[]
     creators?: CreatorGarden[]
     creator?: CreatorGarden
-    labels: RefObject<HTMLDivElement | null>
+    label: RefObject<HTMLSpanElement | null>
     offsets: Offsets
     selected?: Entry
     arranging: boolean
@@ -56,7 +55,7 @@ interface StageProps extends GardenBridge {
     onMove: (id: string, delta: Point) => void
 }
 
-function Stage({ active, projection, onReady, onComposed, assets, entries, creators, creator, labels, offsets,
+function Stage({ active, projection, onReady, onComposed, assets, entries, creators, creator, label, offsets,
     selected, arranging, playing, reduced, reset, onSelect, onMove }: StageProps) {
     const controls = useRef<CameraControls>(null)
     const camera = useThree(s => s.camera)
@@ -186,7 +185,7 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
                 maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : 0.45}
                 minPolarAngle={0.15} maxPolarAngle={Math.PI - 0.15}
                 onControlStart={takeControl} onControl={takeControl} />
-            {creators && !creator && !selected && <ProjectNames labels={labels} creators={creators}
+            {active && creators && !creator && !selected && <CreatorHover label={label} creators={creators}
                 positions={positions} entries={entries} />}
             {entries.map((entry, i) => (
                 <GardenCloud key={entry.id} center={positions.get(entry.id)!} scan={entry.scan} order={i}
@@ -253,7 +252,7 @@ function useScans(assets: GardenAsset[], focus: string | null) {
     return { results, retry }
 }
 
-export default function GardenScene({ active, projection, onReady, onComposed, focus, initialGrouped, onFocus: setFocus, onOpen }: GardenProps) {
+export default function GardenScene({ active, projection, onReady, onComposed, focus, onFocus: setFocus, onOpen }: GardenProps) {
     const memories = useStore(s => s.memories)
     const loading = useStore(s => s.memoriesLoading)
     const error = useStore(s => s.memoriesError)
@@ -268,10 +267,10 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
         })
     }, [assets, memories, results])
 
-    const [grouped, setGrouped] = useState(initialGrouped)
+    const [grouped, setGrouped] = useState(false)
     const [name, setName] = useState('')
     const stage = useRef<HTMLDivElement>(null)
-    const labels = useRef<HTMLDivElement>(null)
+    const label = useRef<HTMLSpanElement>(null)
     const available = useMemo(() => creators.map(({ ids }) => ids.some(id => results.get(id))),
         [creators, results])
     const creator = creators.find((group, i) => group.name === name && available[i])
@@ -300,8 +299,7 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
     function switchGarden(byCreator: boolean, nextName = '') {
         setGrouped(byCreator)
         setName(nextName)
-        setFocus(null, byCreator)
-        setReset(v => v + 1)
+        overview()
         if (!(document.activeElement instanceof HTMLSelectElement)) stage.current?.focus({ preventScroll: true })
     }
     const step = (delta: number) => {
@@ -361,14 +359,12 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                         <color attach="background" args={[grouped ? '#000000' : '#080808']} />
                         <Stage active={active} projection={projection} onReady={onReady}
                             onComposed={pending ? undefined : onComposed}
-                            creators={grouped ? creators : undefined} creator={creator} labels={labels}
+                            creators={grouped ? creators : undefined} creator={creator} label={label}
                             assets={assets} entries={allEntries} selected={selected} offsets={offsets} arranging={arranging}
                             reduced={reduced} playing={playing} reset={reset} onSelect={setFocus} onMove={move} />
                     </Canvas>
                 </CanvasBoundary>
-                {panoramic && !creator && <div ref={labels} className={styles.names} aria-hidden="true">
-                    {creators.map(group => <span key={group.name} className={styles.name}>{group.name}</span>)}
-                </div>}
+                {panoramic && !creator && <span ref={label} className={styles.name} aria-hidden="true" />}
             </div>
 
             <div className={styles.toolbar} inert={!!onComposed}>
