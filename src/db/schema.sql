@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS memories (
     title       TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     thumbnail_url TEXT,          -- Blob URL 或相对路径
-    cloud_thumbnail_url TEXT,   -- Rendered Grid JPEG, separate from the photograph
+    cloud_thumbnail_url TEXT,   -- Rendered Grid image, separate from the photograph
     model_url   TEXT,            -- 默认网页加载用的 30% 采样 PLY（兼容旧字段）
     model_full_url TEXT,         -- 完整 PLY，作为保存和备份
     model_web_url TEXT,          -- 30% 采样 PLY，详情页加载

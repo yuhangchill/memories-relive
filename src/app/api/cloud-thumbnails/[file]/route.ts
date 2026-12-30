@@ -2,13 +2,14 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import seeds from '@/data/memories.json'
 import { renderCloudThumbnail } from '@/lib/cloudThumbnail'
+import { cloudVariantUrl } from '@/lib/memoryImages'
 
-// Build-time JPEGs for the three bundled scans only. No database or uploads.
+// Build-time WebPs for the three bundled scans only. No database or uploads.
 export const dynamic = 'force-static'
 export const dynamicParams = false
 
 const files = seeds.flatMap(seed => (['grid', 'map'] as const).map(variant => ({
-    file: seed.id + '.' + variant + '.jpg',
+    file: cloudVariantUrl(seed.id, variant),
     path: seed.modelSrc,
     variant,
 })))
@@ -31,5 +32,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ fil
         bytes(seed.path.replace('/models/', '/models/hl-')),
     ])
     const previews = await renderCloudThumbnail(model, seed.path, mask)
-    return new Response(new Uint8Array(previews[seed.variant]), { headers: { 'Content-Type': 'image/jpeg' } })
+    return new Response(new Uint8Array(previews[seed.variant]), { headers: { 'Content-Type': 'image/webp' } })
 }

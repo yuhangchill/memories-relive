@@ -11,6 +11,11 @@ export function variantUrl(original: string, variant: ImageVariant) {
     return `${original}.${variant}.jpg`
 }
 
+export const cloudFolder = 'thumbnails/cloud-v2'
+export function cloudVariantUrl(key: string, variant: 'grid' | 'map') {
+    return `${key}.${variant}.webp`
+}
+
 const gridSuffix = '.grid.jpg'
 const publicBlob = /^https:\/\/[a-z0-9]+\.public\.blob\.vercel-storage\.com\/thumbnails\//i
 const generatedGrid = /^v2\/[a-f0-9-]{36}\.[a-z]+\.grid\.jpg$/
@@ -34,12 +39,24 @@ type Source = string | null | undefined
 export function cloudGridUrl(memory: Pick<MemoryWithTraces, 'model_web_url' | 'model_url' | 'model_full_url' | 'cloud_thumbnail_url'>) {
     const path = memory.model_web_url || memory.model_url || memory.model_full_url
     const seed = seeds.find(entry => entry.modelSrc === path)
-    return seed ? '/api/cloud-thumbnails/' + seed.id + gridSuffix : memory.cloud_thumbnail_url
+    return seed ? cloudVariantUrl('/api/cloud-thumbnails/' + seed.id, 'grid') : memory.cloud_thumbnail_url
+}
+
+// Keep archived JPEG pairs readable until the corresponding WebP pair is ready.
+export function cloudVersion(src: unknown) {
+    if (typeof src !== 'string' || !publicBlob.test(src)) return null
+    const key = src.replace(publicBlob, '')
+    if (/^cloud-v2\/[a-f0-9-]{36}\.grid\.webp$/.test(key)) return 2
+    if (/^cloud-v1\/[a-f0-9-]{36}\.grid\.jpg$/.test(key)) return 1
+    return null
 }
 
 export function validCloudUrl(src: unknown): src is string {
-    return typeof src === 'string' && publicBlob.test(src)
-        && /^cloud-v1\/[a-f0-9-]{36}\.grid\.jpg$/.test(src.replace(publicBlob, ''))
+    return cloudVersion(src) !== null
+}
+
+export function cloudMapUrl(grid: string) {
+    return grid.replace(/\.grid\.(jpg|webp)$/, '.map.$1')
 }
 
 // The photo and cloud have independent identities. Even on image errors,
@@ -47,8 +64,8 @@ export function validCloudUrl(src: unknown): src is string {
 export function memoryImageSources(src: Source, variant: ImageVariant, cloud?: Source): string[] {
     const photos = photoSources(src, variant)
     if (variant === 'detail' || !cloud || !(validCloudUrl(cloud) ||
-        /^\/api\/cloud-thumbnails\/[a-z0-9-]+\.grid\.jpg$/.test(cloud))) return photos
-    return variant === 'grid' ? [cloud, ...photos] : [variantUrl(cloud.slice(0, -gridSuffix.length), 'map'), cloud, ...photos]
+        /^\/api\/cloud-thumbnails\/[a-z0-9-]+\.grid\.webp$/.test(cloud))) return photos
+    return variant === 'grid' ? [cloud, ...photos] : [cloudMapUrl(cloud), cloud, ...photos]
 }
 
 function photoSources(src: Source, variant: ImageVariant): string[] {

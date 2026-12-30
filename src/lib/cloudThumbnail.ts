@@ -1,5 +1,6 @@
 import sharp from 'sharp'
 import { Matrix4, Quaternion, Vector3 } from 'three'
+import { matchCloudLight, naturalPoint } from './naturalColor'
 import { binaryPlyLayout } from './ply'
 
 // Only the three hand-aligned models have lost their original camera space.
@@ -163,6 +164,8 @@ export async function renderCloudThumbnail(buffer: ArrayBuffer, path = '', mask?
         sharp(light, { raw }).blur(21).raw().toBuffer(),
     ])
     const output = Buffer.allocUnsafe(pixels.length)
+    const graded = Buffer.allocUnsafe(pixels.length)
+    const surface = new Float32Array(3), bloom = new Float32Array(3)
     for (let j = 0; j < width * height; j++) {
         const x = (j % width) / width - 0.5, y = Math.floor(j / width) / height - 0.5
         const radial = x * x + y * y
@@ -176,13 +179,27 @@ export async function renderCloudThumbnail(buffer: ArrayBuffer, path = '', mask?
             const color = pixels[i] + ((pixels[i + (c - 1) * shift] ?? pixels[i]) - pixels[i]) * fringe
             const base = color + (soft[i] - color) * blur
             const glow = (1 - base / 255) ** 2 * (0.98 * near[i] + 1.48 * far[i])
+            surface[c] = base
+            bloom[c] = glow
             output[i] = Math.min(255, base + glow)
         }
+        naturalPoint(pixels, output, surface, bloom, graded, 3 * j)
     }
-    const image = sharp(output, { raw })
+
+    // Preserve each size's own original JPEG appearance, including light
+    // between points. A new JPEG encode would change that light a second time.
+    const mapRaw = { width: 384, height: 240, channels: 3 as const }
+    const mapPixels = (data: Buffer) => sharp(data, { raw }).resize(mapRaw.width).raw().toBuffer()
+    const [small, smallGraded] = await Promise.all([mapPixels(output), mapPixels(graded)])
+    const encode = async (lit: Buffer, color: Buffer, size: typeof raw, quality: number) => {
+        const original = await sharp(lit, { raw: size }).jpeg({ quality }).toBuffer()
+        const reference = await sharp(original).raw().toBuffer()
+        const result = matchCloudLight(reference, lit, color)
+        return sharp(result, { raw: size }).webp({ lossless: true, effort: 1 }).toBuffer()
+    }
     const [grid, map] = await Promise.all([
-        image.clone().jpeg({ quality: 86 }).toBuffer(),
-        image.resize({ width: 384 }).jpeg({ quality: 80 }).toBuffer(),
+        encode(output, graded, raw, 86),
+        encode(small, smallGraded, mapRaw, 80),
     ])
     return { grid, map }
 }
