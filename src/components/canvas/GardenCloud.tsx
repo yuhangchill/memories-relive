@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { CloudData, Point, Scan } from '@/lib/garden'
+import { depthScale, forwardOf } from '@/lib/garden-creators'
 
 // A scan's color stays attached to its point. Depth testing and unfiltered,
 // pixel-aligned squares leave small gaps through which the next layer appears.
@@ -45,7 +46,7 @@ const fragmentShader = /* glsl */ `
 
 function Pixels({ data, intensity, exposure, playing, order, mask = false, onFormed, departing }: {
     departing: RefObject<boolean>
-    data: CloudData; intensity: number; exposure: number; playing: boolean; order: number; mask?: boolean
+    data: CloudData; intensity: number; exposure: RefObject<number>; playing: boolean; order: number; mask?: boolean
     onFormed?: () => void
 }) {
     const points = useRef<THREE.Points>(null)
@@ -60,7 +61,7 @@ function Pixels({ data, intensity, exposure, playing, order, mask = false, onFor
         const cloud = points.current!
         const uniforms = (cloud.material as THREE.ShaderMaterial).uniforms
         const elapsed = Math.min(dt, 0.08)
-        uniforms.exposure.value = exposure
+        uniforms.exposure.value = exposure.current
         if (playing) uniforms.time.value += elapsed
         if (arrival.current === null) {
             // Stagger fast bursts. A late scan can start forming immediately.
@@ -111,16 +112,16 @@ interface CloudProps {
     order: number
     playing: boolean
     focused: boolean
-    exhibition: boolean
+    exhibition?: string
     scale: number
-    exposure: number
+    observer?: RefObject<number>
     intensity: number
     arranging: boolean
     onSelect: () => void
     onDrag: (delta: Point) => void
 }
 
-export function GardenCloud({ scan, center, progress, order, playing, intensity, focused, exhibition, scale, exposure,
+export function GardenCloud({ scan, center, progress, order, playing, intensity, focused, exhibition, scale, observer,
     arranging, onSelect, onDrag, onFormed }: CloudProps) {
     const group = useRef<THREE.Group>(null)
     const drag = useRef<{ plane: THREE.Plane; offset: THREE.Vector3; pointer: number } | null>(null)
@@ -133,6 +134,8 @@ export function GardenCloud({ scan, center, progress, order, playing, intensity,
     const lastProgress = useRef(1)
     const wasFocused = useRef(focused)
     const departing = useRef(false)
+    const exposure = useRef(1)
+    const forward = forwardOf(center)
 
     // The only changes of position are layout changes (Together, edits and
     // resize). The camera travels through fixed anchors in creator space.
@@ -149,8 +152,13 @@ export function GardenCloud({ scan, center, progress, order, playing, intensity,
     }, [playing, target, scale, startPosition, focused])
 
     useFrame(({ camera }) => {
-        if (!playing) return
         const object = group.current!
+        const factor = observer && !focused ? depthScale(forward - observer.current) : 1
+        exposure.current = exhibition ? THREE.MathUtils.clamp(factor, 0.4, 1.4) : 1
+        if (!playing) {
+            if (observer) object.scale.setScalar(scale * factor)
+            return
+        }
         const t = progress.current
         if (t < lastProgress.current) {
             startPosition.copy(object.position)
@@ -159,7 +167,7 @@ export function GardenCloud({ scan, center, progress, order, playing, intensity,
         lastProgress.current = t
         // Keep the departing scan solid while crossing to its neighbour.
         object.position.lerpVectors(startPosition, target, t)
-        const size = THREE.MathUtils.lerp(startScale.current!, scale, t)
+        const size = THREE.MathUtils.lerp(startScale.current!, scale * factor, t)
         const lens = focused ? 1 : departing.current ? 1 - THREE.MathUtils.smoothstep(t, 0.5, 0.72) : 0
         object.scale.setScalar(size * THREE.MathUtils.lerp(1, 1 / Math.min(1, camera.zoom), lens))
         if (t > 0.72) departing.current = false
@@ -204,7 +212,7 @@ export function GardenCloud({ scan, center, progress, order, playing, intensity,
             <Pixels departing={departing} data={scan} order={order} playing={playing} intensity={intensity} exposure={exposure} onFormed={onFormed} />
             {scan.highlight && <Pixels departing={departing} data={scan.highlight} order={order} playing={playing} intensity={intensity} exposure={exposure} mask />}
             {/* Fill gaps in each scan's hit area without making the whole cluster clickable. */}
-            {exhibition && <mesh visible={false} onClick={select}>
+            {exhibition && <mesh visible={false} userData={{ creator: exhibition }} onClick={select}>
                 <boxGeometry args={[2 * scan.extent[0], 2 * scan.extent[1], 2 * scan.extent[2]]} />
             </mesh>}
             {!exhibition && intensity === 1 && <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onClick={select}>

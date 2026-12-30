@@ -34,10 +34,10 @@ function localCloud({ name, ids }: CreatorGarden, aspect: number) {
     if (ids.length === 1) return { points: [[0, 0, 0] as Point], radius: scanEnvelope[0] }
     const random = randomFor(name)
     const rotation = random() * 2 * Math.PI
-    const stretch = Math.max(0.9, Math.min(1.35, Math.pow(aspect, 0.35)))
+    const stretch = Math.max(0.9, Math.min(1.35, Math.pow(aspect, 0.26)))
     const points = ids.map((_, i): Point => {
         const angle = rotation + i * 2.4 + (random() - 0.5) * 0.3
-        const radius = 1.65 * Math.sqrt(i + 0.5)
+        const radius = 1.84 * Math.sqrt(i + 0.5)
         return [Math.cos(angle) * radius * stretch, Math.sin(angle) * radius / stretch, 0]
     })
     const { target } = frameGarden(points.map(center => ({ center, extent: scanEnvelope })), aspect)
@@ -50,160 +50,174 @@ function localCloud({ name, ids }: CreatorGarden, aspect: number) {
     return { points, radius: radius + scanEnvelope[0] }
 }
 
-type Site = { x: number; y: number; radius: number; scale: number }
-// Leave a little black space even around the smallest distant silhouettes.
-const gap = 2.6
+// Logical locations are (right, forward). All anchors share one pitched
+// plane. The depth buffer and perspective camera also see the original
+// volume of each scan, including when a nearer scan passes in front.
+export type PlanePoint = [number, number]
+const rise = 0.755
+const run = Math.sqrt(1 - rise * rise)
+const slope = Math.tan(fieldOfView * Math.PI / 360)
+const overview = { target: [0, 0, 0] as Point, distance: 9 }
 
-// Compose in viewport heights before unprojecting each scan onto its own ray.
+export function planePosition(x: number, forward: number): Point {
+    return [x, rise * forward, -run * forward]
+}
+
+export function forwardOf(point: Point) {
+    return point[1] * rise - point[2] * run
+}
+
+// The perspective divide supplies foreshortening and parallax. An additional
+// bounded size curve gives distant scans a stronger sense of recession
+// without stretching distances on the map.
+export function depthScale(forward: number) {
+    return 1 - 0.67 * Math.tanh(0.39 * forward)
+}
+
+type Site = { x: number; forward: number; radius: number }
+const gap = 3.3
+
+// Best-candidate sampling on the ground, not in the projected image.
+// Only the outline of the available area follows the camera frustum.
 function placeGarden(sites: Site[], radius: number, aspect: number, random: () => number) {
-    let best = { x: 0, y: 0, radius, scale: 1 }
+    let best = { x: 0, forward: 0, radius }
     let clearance = 0
-    // On tall screens let the back stretch a little higher and keep the
-    // furthest scans large enough to recognise and tap.
-    const narrow = Math.max(0, Math.min(1, (1.35 - aspect) / 0.75))
-    const back = 0.27 + 0.03 * narrow
     for (let i = 0; i < 96; i++) {
-        const lateral = random() - 0.5
-        const y = back - (back + 0.43) * random()
-        // Narrow the field toward a vanishing point just right of centre.
-        // Below eye level the nearest gardens can fan out to either edge.
-        const recession = Math.max(0, y) * (1.5 - 0.4 * narrow)
-        const x = (lateral * (1 - recession) + 0.13 * recession) * aspect
-        const scale = 1 - y * (2.8 - 0.8 * narrow)
-        const r = radius * scale
-        let room = Math.min(aspect / 2 - Math.abs(x), back + 0.07 - y, 0.49 + y) / (r + gap / 2)
+        const forward = random() - 0.5
+        const width = aspect * (0.83 + 0.23 * forward)
+        const x = (random() - 0.5) * width
+        let room = Math.min(width / 2 - Math.abs(x), 0.5 - Math.abs(forward)) / (radius + gap / 2)
         for (const site of sites) {
-            room = Math.min(room, Math.hypot(site.x - x, site.y - y) / (site.radius + r + gap))
+            room = Math.min(room, Math.hypot(site.x - x, site.forward - forward) / (site.radius + radius + gap))
         }
         if (room > clearance) {
             clearance = room
-            best = { x, y, radius: r, scale }
+            best = { x, forward, radius }
         }
     }
     return best
 }
 
-const overview = { target: [0, 0, 0] as Point, distance: 9 }
-const slope = Math.tan(fieldOfView * Math.PI / 360)
-const frameHeight = 2 * overview.distance * slope
+// For a given map scale, find the range of translations which keeps every
+// scan envelope inside the frustum. Allow more black space below the field.
+function fitPlane(points: Map<string, PlanePoint>, aspect: number, scale: number, lift: number) {
+    const [w, h, d] = scanEnvelope
+    const { distance } = overview
+    const side = slope * aspect * 0.95
+    let front = Infinity, back = -Infinity
+    for (const [, f] of points.values()) {
+        front = Math.min(front, f * scale)
+        back = Math.max(back, f * scale)
+    }
+    // Centre the projected silhouettes, not the midpoint of the map.
+    const edge = (f: number, sign: number) => {
+        const size = scale * depthScale(f)
+        return (rise * f + sign * h * size) / (distance + run * f - d * size)
+    }
+    let low = -distance * slope / (rise + run * slope) - front, high = distance * slope / (rise - run * slope) - back
+    if (low > high) return null
+    for (let i = 0; i < 18; i++) {
+        const mid = (low + high) / 2
+        if (edge(front + mid, -1) + edge(back + mid, 1) < 4 * slope * lift) low = mid
+        else high = mid
+    }
+    const offset = (low + high) / 2
+    if (edge(front + offset, -1) < -0.94 * slope || edge(back + offset, 1) > 0.94 * slope) return null
+    let left = -Infinity, right = Infinity
+    for (const [x, f] of points.values()) {
+        const forward = f * scale + offset
+        const size = scale * depthScale(forward)
+        const limit = side * (distance + run * forward - d * size) - w * size
+        left = Math.max(left, -limit - x * scale)
+        right = Math.min(right, limit - x * scale)
+    }
+    return left <= right ? [0.5 * (left + right), offset] : null
+}
 
 export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
-    const positions = new Map<string, Point>()
-    const scales = new Map<string, number>()
-
     const sites: Site[] = []
     const ordered = [...creators].sort((a, b) => b.ids.length - a.ids.length)
     const groups = ordered.map(creator => {
         const { points, radius } = localCloud(creator, aspect)
         const site = sites.length
             ? placeGarden(sites, radius, aspect, randomFor('place/' + creator.name))
-            : { x: creators.length > 1 ? -0.13 * aspect : 0, y: 0, radius, scale: 1 }
+            : { x: creators.length > 1 ? -0.13 * aspect : 0, forward: creators.length > 1 ? -0.11 : 0, radius }
         sites.push(site)
         return { ...site, creator, points }
     })
 
-    // Reserve a gap between projected silhouettes, including the closest ones.
-    let height = 0
+    let span = 0
     for (const [i, site] of sites.entries()) {
         for (let j = 0; j < i; j++) {
             const other = sites[j]
-            height = Math.max(height, (site.radius + other.radius + gap) /
-                Math.hypot(site.x - other.x, site.y - other.y))
+            span = Math.max(span, (site.radius + other.radius + gap) /
+                Math.hypot(site.x - other.x, site.forward - other.forward))
         }
     }
-    // Leave a little more space under the foreground. Limit the lift
-    // against the top edge of the nearest possible point in every scan.
-    const items = groups.flatMap(({ x, y, scale, creator, points }) =>
-        creator.ids.map((id, i) => ({
-            id, scale, y, offset: points[i][1],
-            center: [x * height + points[i][0] * scale, y * height + points[i][1] * scale, 0] as Point,
-            extent: scanEnvelope.map(value => value * scale) as Point,
-        })))
-    const { target, distance } = frameGarden(items, aspect, 1.05)
-    const baseScale = overview.distance / Math.max(distance, height / (2 * slope))
-    let lift = creators.length > 1 ? frameHeight * 0.048 : 0
-    for (const { center, extent } of items) {
-        const top = (center[1] - target[1] + extent[1]) * baseScale
-        const limit = (overview.distance - extent[2] * baseScale) * slope
-        lift = Math.min(lift, Math.max(0, limit * 0.9 - top))
+    const anchors = new Map<string, PlanePoint>()
+    for (const { x, forward, creator, points } of groups) {
+        creator.ids.forEach((id, i) => anchors.set(id, [x * span + points[i][0], forward * span + points[i][1]]))
     }
-    // Invert perspective along each sight line. Bound the depth of the
-    // field independently of its apparent magnification: distant gardens
-    // never end up dozens of camera lengths behind their neighbours.
-    for (const { id, center, scale, y, offset } of items) {
-        const spread = creators.length > 1 ? 0.84 : 0
-        const z = -2.25 * Math.tanh(3.5 * y) + (randomFor('depth/' + id)() - 0.5) * spread
-            + baseScale * scale * (0.9 * Math.sin(2.4 * offset) - 0.48 * offset)
-        const k = (overview.distance - z) / overview.distance
-        positions.set(id, [(center[0] - target[0]) * baseScale * k,
-            ((center[1] - target[1]) * baseScale + lift) * k, z])
-        scales.set(id, scale * baseScale * k)
+    let baseScale = 0, high = 2
+    let offset = [0, 0]
+    for (let i = 0; i < 22; i++) {
+        const scale = (baseScale + high) / 2
+        const fit = fitPlane(anchors, aspect, scale, creators.length > 1 ? 0.041 : 0)
+        if (fit) {
+            baseScale = scale
+            offset = fit
+        } else high = scale
     }
-    return { positions, scales, overview, baseScale }
+    const positions = new Map<string, Point>()
+    for (const [id, p] of anchors) {
+        p[0] = p[0] * baseScale + offset[0]
+        p[1] = p[1] * baseScale + offset[1]
+        positions.set(id, planePosition(...p))
+    }
+    return { anchors, positions, overview, baseScale }
 }
 
-type Field = ReturnType<typeof planCreatorGardens>
+export type CreatorField = ReturnType<typeof planCreatorGardens>
 
-// Every view uses the very same world coordinates. A personal garden is a
-// tighter camera framing of its actual cluster, including the cluster's depth.
-export function creatorView(field: Field, aspect: number, creator?: CreatorGarden,
+export function creatorView(field: CreatorField, aspect: number, creator?: CreatorGarden,
     focus?: { id: string; extent: Point }) {
     if (focus) {
         const target = field.positions.get(focus.id)!
         const fit = frameGarden([{ center: target, extent: focus.extent }], aspect, 1.25)
-        // A close neighbour needs a smaller orbit than a lone scan. Cap the
-        // approach to tiny, distant objects and supply the remaining detail
-        // through magnification at the focus, without displacing any anchor.
         let distance = 3.6
-        for (const [id, p] of field.positions) {
-            if (id === focus.id) continue
-            distance = Math.min(distance, 1.8 * Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]))
+        const [x, forward] = field.anchors.get(focus.id)!
+        for (const [id, p] of field.anchors) {
+            if (id !== focus.id) distance = Math.min(distance, 1.8 * Math.hypot(p[0] - x, p[1] - forward))
         }
-        distance = Math.max(0.9, distance, field.scales.get(focus.id)! * fit.distance)
+        distance = Math.max(0.9, distance, field.baseScale * fit.distance)
         return { target, distance, magnification: distance / fit.distance }
     }
     if (!creator) return { ...field.overview, magnification: 0 }
-    const items = creator.ids.map(id => ({
-        center: field.positions.get(id)!,
-        extent: scanEnvelope.map(value => value * field.scales.get(id)!) as Point,
-    }))
-    return { ...frameGarden(items, aspect, 1.12), magnification: 0 }
+    const points = creator.ids.map(id => field.anchors.get(id)!)
+    const xs = points.map(p => p[0]), fs = points.map(p => p[1])
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2
+    const forward = (Math.min(...fs) + Math.max(...fs)) / 2
+    let distance = 0.9
+    for (const [px, f] of points) {
+        const [dx, dy, dz] = planePosition(px - x, f - forward)
+        const size = field.baseScale * depthScale(f - forward)
+        const half = Math.max((Math.abs(dx) + scanEnvelope[0] * size) / aspect, Math.abs(dy) + scanEnvelope[1] * size)
+        distance = Math.max(distance, dz + scanEnvelope[2] * size + 1.1 * half / slope)
+    }
+    return { target: planePosition(x, forward), distance, magnification: 0 }
+}
+
+// Convert a drag into a displacement of the observer on the same map.
+// The axes are measured at the centre of the view, including optical zoom.
+export function walkPlane(origin: PlanePoint, dx: number, dy: number, height: number, distance: number, zoom: number): PlanePoint {
+    const unit = 2 * slope * distance / (height * zoom)
+    return [origin[0] - dx * unit, origin[1] + dy * unit / rise]
 }
 
 // Ease out just enough to keep the two bearings in view during a long
-// crossing. Measure in the camera's basis so this works after orbiting too.
+// crossing. Measure in the current camera basis.
 export function travelArc([x, y, z]: Point, aspect: number, start: number, end: number) {
     const span = Math.max(Math.abs(x) / aspect, Math.abs(y))
     const framing = span / (2 * slope * 0.78) + 0.5 * Math.abs(z)
     return Math.max(0, framing - (start + end) / 2)
-}
-
-// Reserve the scan envelopes, even before their downloads finish, so the
-// distance never changes because another scan arrived while orbiting.
-export function orbitBounds(field: Field, pivot: Point, creator?: CreatorGarden) {
-    const corners: Point[] = []
-    for (const id of creator?.ids ?? field.positions.keys()) {
-        const [x, y, z] = field.positions.get(id)!
-        const scale = field.scales.get(id)!
-        const [w, h, d] = scanEnvelope.map(v => v * scale)
-        for (const dx of [-w, w]) for (const dy of [-h, h]) for (const dz of [-d, d]) {
-            corners.push([x + dx - pivot[0], y + dy - pivot[1], z + dz - pivot[2]])
-        }
-    }
-    return corners
-}
-
-// Fit the rotated bounds without moving the pivot or undoing a manual zoom.
-export function orbitDistance(corners: Point[], aspect: number, azimuth: number, polar: number, minimum: number) {
-    const c = Math.cos(azimuth), s = Math.sin(azimuth)
-    const up = Math.cos(polar), forward = Math.sin(polar)
-    let distance = minimum
-    for (const [x, y, z] of corners) {
-        const right = c * x - s * z
-        const along = s * x + c * z
-        const height = forward * y - up * along
-        const depth = up * y + forward * along
-        distance = Math.max(distance, depth + 1.035 * Math.max(Math.abs(right) / aspect, Math.abs(height)) / slope)
-    }
-    return distance
 }
