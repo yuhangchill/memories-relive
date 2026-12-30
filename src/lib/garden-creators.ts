@@ -29,8 +29,7 @@ function randomFor(name: string) {
     }
 }
 
-// A collection is a shallow grouping seen from the front. Keep its shape
-// when the camera moves from the whole exhibition to just this creator.
+// A collection keeps its shape when enlarged in the individual garden.
 function localCloud({ name, ids }: CreatorGarden, aspect: number) {
     if (ids.length === 1) return { points: [[0, 0, 0] as Point], radius: scanEnvelope[0] }
     const random = randomFor(name)
@@ -55,8 +54,7 @@ type Site = { x: number; y: number; radius: number; scale: number }
 // Leave a little black space even around the smallest distant silhouettes.
 const gap = 2.6
 
-// Work in units of viewport height. Project the same sloping plane for every
-// site, so the upper part of the frame recedes toward a common horizon.
+// Work in viewport heights. The apparent depth is only a size cue.
 function placeGarden(sites: Site[], radius: number, aspect: number, random: () => number) {
     let best = { x: 0, y: 0, radius, scale: 1 }
     let clearance = 0
@@ -85,7 +83,20 @@ function placeGarden(sites: Site[], radius: number, aspect: number, random: () =
     return best
 }
 
-export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
+// All creator views share a camera and a plane, including solo scans. The
+// composition changes by moving and scaling the scans within that frame.
+const overview = { target: [0, 0, 0] as Point, distance: 9 }
+
+export function planCreatorGardens(creators: CreatorGarden[], aspect: number, focus?: { id: string; extent: Point }) {
+    const positions = new Map<string, Point>()
+    const scales = new Map<string, number>()
+    if (focus) {
+        const { distance } = frameGarden([{ center: overview.target, extent: focus.extent }], aspect, 1.25)
+        positions.set(focus.id, overview.target)
+        scales.set(focus.id, overview.distance / distance)
+        return { positions, scales, overview, baseScale: overview.distance / distance }
+    }
+
     const sites: Site[] = []
     const ordered = [...creators].sort((a, b) => b.ids.length - a.ids.length)
     const groups = ordered.map(creator => {
@@ -106,20 +117,20 @@ export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
                 Math.hypot(site.x - other.x, site.y - other.y))
         }
     }
+    // Fit the full silhouettes, not their centres. This balances the space
+    // above the small distant groups and below the much larger foreground.
+    const items = groups.flatMap(({ x, y, scale, creator, points }) =>
+        creator.ids.map((id, i) => ({
+            id, scale,
+            center: [x * height + points[i][0] * scale, y * height + points[i][1] * scale, 0] as Point,
+            extent: scanEnvelope.map(value => value * scale) as Point,
+        })))
+    const { target, distance } = frameGarden(items, aspect, 1.05)
     const slope = Math.tan(fieldOfView * Math.PI / 360)
-    const distance = height / (2 * slope)
-    let fit = distance
-    const positions = new Map<string, Point>()
-    const [w, h, depth] = scanEnvelope
-    for (const { x, y, scale, creator, points } of groups) {
-        const z = distance - distance / scale
-        creator.ids.forEach((id, i) => {
-            const px = x * height / scale + points[i][0]
-            const py = y * height / scale + points[i][1]
-            positions.set(id, [px, py, z])
-            const halfHeight = Math.max((Math.abs(px) + w) / aspect, Math.abs(py) + h)
-            fit = Math.max(fit, z + depth + halfHeight * 1.05 / slope)
-        })
+    const baseScale = overview.distance / Math.max(distance, height / (2 * slope))
+    for (const { id, center, scale } of items) {
+        positions.set(id, [(center[0] - target[0]) * baseScale, (center[1] - target[1]) * baseScale, 0])
+        scales.set(id, scale * baseScale)
     }
-    return { positions, overview: { target: [0, 0, 0] as Point, distance: fit } }
+    return { positions, scales, overview, baseScale }
 }

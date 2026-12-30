@@ -9,7 +9,7 @@ import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight,
 import { useReducedMotion } from 'framer-motion'
 import { useStore } from '@/store'
 import type { ScanProjection } from '@/lib/archive'
-import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, planGarden, readOffsets, scanEnvelope,
+import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
 import { gardenManifest, planCreatorGardens, type CreatorGarden } from '@/lib/garden-creators'
 import type { GardenResult } from './garden.worker'
@@ -65,19 +65,22 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
     const aspect = Math.max(size.width, 1) / Math.max(size.height, 1)
     // The manifest fixes every slot before the first worker response. Arrival
     // order only determines which scan we start near, never the next framing.
-    const { positions, overview } = useMemo(() => creators
-        ? planCreatorGardens(creators, aspect)
-        : planGarden(assets.map(a => a.id), aspect, offsets), [assets, aspect, offsets, creators])
+    const selection = selected?.id
+    const extent = selected?.scan.extent
+    const { positions, overview, scales, baseScale } = useMemo(() => {
+        if (creators) {
+            const focus = selection && extent ? { id: selection, extent } : undefined
+            return planCreatorGardens(creator ? [creator] : creators, aspect, focus)
+        }
+        return { ...planGarden(assets.map(a => a.id), aspect, offsets), scales: undefined, baseScale: 1 }
+    }, [assets, aspect, offsets, creators, creator, selection, extent])
     const [firstId] = useState(entries[0].id)
     const anchor = positions.get(firstId)
-    const subject = selected ?? (!creators && assets.length === 1 ? entries[0] : undefined)
+    const subject = !creators && (selected ?? (assets.length === 1 ? entries[0] : undefined))
     const { target: [x, y, z], distance } = subject
-        ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect, creators ? 1.25 : 1.08)
-        : creator ? frameGarden(creator.ids.map(id => ({ center: positions.get(id)!, extent: scanEnvelope })), aspect)
+        ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect)
         : overview
-    const selection = selected?.id
     const panoramic = !!creators && !selection
-    const members = useMemo(() => creator && new Set(creator.ids), [creator])
     const previous = useRef<{ selection?: string; reset: number } | null>(null)
     const elapsed = useRef<number | null>(null)
     const phase = useRef(0)
@@ -89,15 +92,15 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         const point = new Vector3()
         return (id: string) => {
             const center = positions.get(id)
-            if (!center || (selection && selection !== id) || (members && !members.has(id))) return null
+            if (!center || (selection && selection !== id)) return null
             point.fromArray(center).project(camera)
             if (point.z < -1 || point.z > 1 || !Number.isFinite(point.x + point.y)) return null
             return { x: (point.x + 1) / 2, y: (1 - point.y) / 2 }
         }
-    }, [camera, positions, selection, members])
+    }, [camera, positions, selection])
 
     function intensity(id: string) {
-        if (members && !members.has(id)) return 0
+        if (creators) return positions.has(id) ? 1 : 0
         if (selection && selection !== id) return 0.035
         return 1
     }
@@ -118,8 +121,7 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         if (keepView) return
         view.normalizeRotations()
         view.zoomTo(1, !initial && !reduced)
-        // Pan parallel to the picture plane. A lens zoom keeps the foreground
-        // in front of us even when looking closely at a distant collection.
+        // Pan and zoom the entire plane together. Orbit only in detail or Together.
         view.mouseButtons.left = panoramic ? ACTION.TRUCK : ACTION.ROTATE
         view.mouseButtons.middle = view.mouseButtons.wheel = panoramic ? ACTION.ZOOM : ACTION.DOLLY
         view.touches.one = panoramic ? ACTION.TOUCH_TRUCK : ACTION.TOUCH_ROTATE
@@ -185,17 +187,18 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
                 maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : 0.45}
                 minPolarAngle={0.15} maxPolarAngle={Math.PI - 0.15}
                 onControlStart={takeControl} onControl={takeControl} />
-            {active && creators && !creator && !selected && <CreatorHover label={label} creators={creators}
-                positions={positions} entries={entries} />}
-            {entries.map((entry, i) => (
-                <GardenCloud key={entry.id} center={positions.get(entry.id)!} scan={entry.scan} order={i}
+            {active && creators && scales && !creator && !selected && <CreatorHover label={label} creators={creators}
+                positions={positions} scales={scales} entries={entries} />}
+            {entries.map((entry, i) => {
+                const scale = scales?.get(entry.id) ?? 1
+                return <GardenCloud key={entry.id} center={positions.get(entry.id) ?? overview.target} scan={entry.scan} order={i}
                     onFormed={() => formed.current.add(entry.id)}
                     intensity={intensity(entry.id)} playing={playing}
-                    exhibition={panoramic && (!members || members.has(entry.id))}
-                    depth={panoramic && !creator ? positions.get(entry.id)![2] / overview.distance : 0}
+                    exhibition={panoramic && positions.has(entry.id)} scale={scale}
+                    exposure={panoramic && !creator ? Math.min(1.4, Math.max(0.32, scale / baseScale)) : 1}
                     arranging={arranging} onSelect={() => onSelect(entry.id)}
                     onDrag={delta => onMove(entry.id, delta)} />
-            ))}
+            })}
         </>
     )
 }

@@ -176,37 +176,59 @@ test('creator gardens include every eligible memory once, even for one-off or bl
     ])
 })
 
-test('creator groups share a receding plane and keep their own scans at one depth', () => {
+test('creator perspective comes from scale while every group stays on the same plane', () => {
     const creators = [
         { name: 'A', ids: ['a', 'b', 'c'] },
         { name: 'B', ids: ['d', 'e'] },
         ...Array.from({ length: 12 }, (_, i) => ({ name: String(i), ids: [String(i)] })),
     ]
     for (const aspect of [0.6, 2.2]) {
-        const { positions, overview } = planCreatorGardens(creators, aspect)
+        const { positions, scales, overview } = planCreatorGardens(creators, aspect)
         const sites = creators.map(({ ids }) => {
             const points = ids.map(id => positions.get(id)!)
-            const z = points[0][2]
-            assert.ok(points.every(p => p[2] === z))
+            const scale = scales.get(ids[0])!
+            assert.ok(ids.every(id => scales.get(id) === scale))
+            assert.ok(points.every(p => p[2] === 0))
             const heights = points.map(p => p[1])
-            return { y: (Math.min(...heights) + Math.max(...heights)) / 2, z }
+            return { y: (Math.min(...heights) + Math.max(...heights)) / 2, scale }
         }).sort((a, b) => a.y - b.y)
         const front = sites[0], back = sites.at(-1)!
         // Identical scans should project at visibly different sizes, even
         // after the camera is fitted to the whole collection.
-        const magnification = (overview.distance - back.z) / (overview.distance - front.z)
+        const magnification = front.scale / back.scale
         assert.ok(magnification > (aspect < 1 ? 3.5 : 5))
-        for (const site of sites) {
-            const t = (site.y - front.y) / (back.y - front.y)
-            assert.ok(Math.abs(site.z - (front.z + t * (back.z - front.z))) < 1e-8)
-        }
+        assert.ok(sites.every((site, i) => !i || site.scale <= sites[i - 1].scale))
         const single = planCreatorGardens([creators[2]], aspect)
         assert.deepEqual(single.positions.get('0'), single.overview.target)
-        assert.ok(single.overview.distance > scanEnvelope[2])
+        assert.deepEqual(single.overview, overview)
     }
 })
 
-test('creator gardens remain separate and fit the same overview across reloads', () => {
+test('switching from any creator or memory to another uses a single centred camera', () => {
+    const creators = [
+        { name: 'A', ids: ['a', 'b'] },
+        { name: 'B', ids: ['c'] },
+        { name: 'C', ids: ['d'] },
+    ]
+    for (const aspect of [0.58, 1, 2.14]) {
+        const { overview } = planCreatorGardens(creators, aspect)
+        for (const creator of creators) {
+            const personal = planCreatorGardens([creator], aspect)
+            assert.deepEqual(personal.overview, overview)
+            assert.deepEqual([...personal.positions.keys()], creator.ids)
+            for (const id of creator.ids) {
+                const extent: Point = [0.7, 1.4, 0.9]
+                const solo = planCreatorGardens(creators, aspect, { id, extent })
+                assert.deepEqual(solo.overview, overview)
+                assert.deepEqual([...solo.positions], [[id, overview.target]])
+                const closeUp = frameGarden([{ center: overview.target, extent }], aspect, 1.25)
+                assert.ok(Math.abs(overview.distance / solo.scales.get(id)! - closeUp.distance) < 1e-8)
+            }
+        }
+    }
+})
+
+test('creator gardens stay separate, vertically centred and in frame across reloads', () => {
     const creators = [1, 6, 3, 1, 2, 1, 20, 1, 1, 1].map((count, i) => ({
         name: 'Garden ' + i, ids: Array.from({ length: count }, (_, j) => i + '/' + j),
     }))
@@ -215,32 +237,28 @@ test('creator gardens remain separate and fit the same overview across reloads',
         assert.deepEqual(plan, planCreatorGardens(creators, aspect))
         const { positions, overview } = plan
         assert.equal(positions.size, creators.flatMap(c => c.ids).length)
-        const depths = new Set<number>()
-        const project = ([x, y, z]: Point) => {
-            const scale = overview.distance / (overview.distance + overview.target[2] - z)
-            return { x: (x - overview.target[0]) * scale, y: (y - overview.target[1]) * scale,
-                radius: scanEnvelope[0] * scale }
-        }
+        let bottom = Infinity, top = -Infinity
         for (const group of creators) {
             for (const id of group.ids) {
                 const [x, y, z] = positions.get(id)!
-                depths.add(Math.round(z))
-                const depth = overview.distance + overview.target[2] - z - scanEnvelope[2]
+                const scale = plan.scales.get(id)!
+                const radius = scanEnvelope[0] * scale
+                const depth = overview.distance - z - scanEnvelope[2] * scale
                 const halfHeight = depth * Math.tan(fieldOfView * Math.PI / 360)
-                assert.ok(Math.abs(x - overview.target[0]) + scanEnvelope[0] < halfHeight * aspect)
-                assert.ok(Math.abs(y - overview.target[1]) + scanEnvelope[1] < halfHeight)
-                const here = project([x, y, z])
+                assert.ok(Math.abs(x) + radius < halfHeight * aspect)
+                assert.ok(Math.abs(y) + radius < halfHeight)
+                top = Math.max(top, y + radius)
+                bottom = Math.min(bottom, y - radius)
                 for (const other of creators) {
                     if (group === other) continue
                     for (const neighbor of other.ids) {
-                        const point = positions.get(neighbor)!
-                        const there = project(point)
-                        assert.ok(Math.hypot(point[0] - x, point[1] - y, point[2] - z) > 2 * scanEnvelope[0])
-                        assert.ok(Math.hypot(here.x - there.x, here.y - there.y) > here.radius + there.radius + 2)
+                        const [nx, ny] = positions.get(neighbor)!
+                        const otherRadius = scanEnvelope[0] * plan.scales.get(neighbor)!
+                        assert.ok(Math.hypot(nx - x, ny - y) > radius + otherRadius + 2 * plan.baseScale)
                     }
                 }
             }
         }
-        assert.ok(depths.size > 4)
+        assert.ok(Math.abs(top + bottom) < 1e-8)
     }
 })

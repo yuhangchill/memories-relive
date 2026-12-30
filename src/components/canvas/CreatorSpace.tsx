@@ -8,10 +8,11 @@ interface Props {
     label: RefObject<HTMLSpanElement | null>
     creators: CreatorGarden[]
     positions: Map<string, Point>
+    scales: Map<string, number>
     entries: { id: string; scan: Scan }[]
 }
 
-export function CreatorHover({ label, creators, positions, entries }: Props) {
+export function CreatorHover({ label, creators, positions, scales, entries }: Props) {
     const camera = useThree(s => s.camera)
     const canvas = useThree(s => s.gl.domElement)
     // Treat the space between points and between scans in a cluster as part
@@ -24,16 +25,17 @@ export function CreatorHover({ label, creators, positions, entries }: Props) {
                 const scan = scans.get(id)
                 if (!scan) continue
                 const [x, y] = positions.get(id)!
-                left = Math.min(left, x - scan.extent[0])
-                right = Math.max(right, x + scan.extent[0])
-                bottom = Math.min(bottom, y - scan.extent[1])
-                top = Math.max(top, y + scan.extent[1])
+                const scale = scales.get(id)!
+                left = Math.min(left, x - scan.extent[0] * scale)
+                right = Math.max(right, x + scan.extent[0] * scale)
+                bottom = Math.min(bottom, y - scan.extent[1] * scale)
+                top = Math.max(top, y + scan.extent[1] * scale)
             }
             if (!Number.isFinite(bottom)) return []
             const z = positions.get(ids[0])![2]
             return [{ name, start: new Vector3(left, top, z), end: new Vector3(right, bottom, z) }]
-        }).sort((a, b) => b.start.z - a.start.z)
-    }, [creators, entries, positions])
+        })
+    }, [creators, entries, positions, scales])
 
     // Only a pointer move can reveal a name. Idle frames and late downloads
     // must not move the credit or toggle its visibility.
