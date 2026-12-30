@@ -11,7 +11,7 @@ import { useStore } from '@/store'
 import type { ScanProjection } from '@/lib/archive'
 import { fieldOfView, frameGarden, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
     type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
-import { creatorView, forwardOf, gardenManifest, planePosition, planCreatorGardens, travelArc, walkPlane,
+import { creatorView, forwardOf, gardenManifest, planePosition, planCreatorGardens, travelArc,
     type CreatorGarden } from '@/lib/garden-creators'
 import type { GardenResult } from './garden.worker'
 import { GardenCloud } from './GardenCloud'
@@ -52,12 +52,13 @@ interface StageProps extends GardenBridge {
     playing: boolean
     reduced: boolean
     reset: number
+    fitAll: boolean
     onSelect: (id: string) => void
     onMove: (id: string, delta: Point) => void
 }
 
 function Stage({ active, projection, onReady, onComposed, assets, entries, creators, creator, label, offsets,
-    selected, arranging, playing, reduced, reset, onSelect, onMove }: StageProps) {
+    selected, arranging, playing, reduced, reset, fitAll, onSelect, onMove }: StageProps) {
     const controls = useRef<CameraControls>(null)
     const camera = useThree(s => s.camera)
     const invalidate = useThree(s => s.invalidate)
@@ -74,11 +75,11 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         [assets, aspect, offsets, field])
     const { positions, overview } = layout
     const framing = useMemo(() => {
+        if (field && fitAll && !creator && !selection) return field.overview
         if (field) return creatorView(field, aspect, creator, selection && extent ? { id: selection, extent } : undefined)
         const subject = selected ?? (assets.length === 1 ? entries[0] : undefined)
-        const frame = subject ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect) : overview
-        return { ...frame, magnification: 0 }
-    }, [field, aspect, creator, selection, extent, selected, assets.length, entries, positions, overview])
+        return subject ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect) : overview
+    }, [field, fitAll, aspect, creator, selection, extent, selected, assets.length, entries, positions, overview])
     const { target: [x, y, z], distance } = framing
     const members = useMemo(() => creator && new Set(creator.ids), [creator])
     const [firstId] = useState(entries[0].id)
@@ -86,7 +87,7 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
     const panoramic = !!creators && !selection
     const names = useMemo(() => new Map(creators?.flatMap(c => c.ids.map(id => [id, c.name] as const))), [creators])
     const eye = useRef(new Vector3())
-    const forward = useRef(0)
+    const viewDistance = useRef(0)
     const bounds = useMemo(() => {
         if (!field) return
         const xs = [x], fs = [forwardOf(framing.target)]
@@ -117,15 +118,13 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         }
     }, [camera, positions, selection, members])
 
-    function walk(dx: number, dy: number) {
+    function walk(dx: number, df: number) {
         const view = controls.current
         if (!view || !bounds || !active || !panoramic) return
         const target = view.getTarget(eye.current, false)
-        const [px, f] = walkPlane([target.x, forwardOf(target.toArray())], dx, dy,
-            size.height, view.distance, camera.zoom)
         travel.current.walking = true
-        view.moveTo(...planePosition(MathUtils.clamp(px, bounds.left, bounds.right),
-            MathUtils.clamp(f, bounds.near, bounds.far)), false)
+        view.moveTo(...planePosition(MathUtils.clamp(target.x + dx, bounds.left, bounds.right),
+            MathUtils.clamp(forwardOf(target.toArray()) + df, bounds.near, bounds.far)), false)
         invalidate()
     }
 
@@ -165,9 +164,9 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         view.mouseButtons.left = panoramic ? ACTION.NONE : ACTION.ROTATE
         view.mouseButtons.right = creators ? ACTION.NONE : ACTION.TRUCK
         view.mouseButtons.middle = creators ? ACTION.NONE : ACTION.DOLLY
-        view.mouseButtons.wheel = panoramic ? ACTION.ZOOM : ACTION.DOLLY
+        view.mouseButtons.wheel = ACTION.DOLLY
         view.touches.one = panoramic ? ACTION.NONE : ACTION.TOUCH_ROTATE
-        view.touches.two = panoramic ? ACTION.TOUCH_ZOOM : creators ? ACTION.TOUCH_DOLLY : ACTION.TOUCH_DOLLY_TRUCK
+        view.touches.two = creators ? ACTION.TOUCH_DOLLY : ACTION.TOUCH_DOLLY_TRUCK
         view.touches.three = creators ? ACTION.NONE : ACTION.TOUCH_TRUCK
         if (initial && anchor && !selection && !creators && assets.length > 1 && !reduced && !arranging) {
             elapsed.current = 0
@@ -249,15 +248,15 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
         view.polarAngle += drift * 0.012 * Math.cos(phase.current * 0.23)
     }, -2)
 
-    // Read the real observation point after controls update, before drawing.
+    // Exposure follows the current view as the visitor dollies through the map.
     useFrame(() => {
-        if (field && controls.current) forward.current = forwardOf(controls.current.getTarget(eye.current, false).toArray())
+        if (panoramic && controls.current) viewDistance.current = controls.current.distance
     }, -0.8)
 
     return (
         <>
-            <CameraControls ref={controls} enabled={!arranging} minDistance={0.55}
-                minZoom={0.5} maxZoom={8}
+            <CameraControls ref={controls} enabled={!arranging} minDistance={panoramic ? 1.55 : 0.55}
+                minZoom={creators ? 0.2 : 0.5} maxZoom={8}
                 azimuthRotateSpeed={0.45} polarRotateSpeed={0.45}
                 maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : creators ? 0.36 : 0.45}
                 minPolarAngle={0.15} maxPolarAngle={Math.PI - 0.15}
@@ -268,13 +267,12 @@ function Stage({ active, projection, onReady, onComposed, assets, entries, creat
                 const scale = field?.baseScale ?? 1
                 const member = !members || members.has(entry.id)
                 const focus = selection === entry.id
-                const size = focus && field ? framing.magnification : scale
                 return <GardenCloud key={entry.id} center={center} scan={entry.scan} order={i}
                     onFormed={() => formed.current.add(entry.id)}
                     intensity={!member ? 0 : selection && !focus ? (field ? 0.12 : 0.035) : 1} playing={playing}
-                    progress={progress} focused={!!field && focus} scale={size}
+                    progress={progress} focused={!!field && focus} scale={scale}
                     exhibition={panoramic && member ? names.get(entry.id) : undefined}
-                    observer={field ? forward : undefined}
+                    viewDistance={panoramic ? viewDistance : undefined}
                     arranging={arranging} onSelect={() => onSelect(entry.id)}
                     onDrag={delta => onMove(entry.id, delta)} />
             })}
@@ -365,6 +363,7 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
     const [offsets, setOffsets] = useState(readOffsets)
     const [unsaved, setUnsaved] = useState(false)
     const [reset, setReset] = useState(0)
+    const [fitAll, setFitAll] = useState(false)
     const reduced = !!useReducedMotion()
     const playing = !reduced && !arranging
     const single = creator?.ids.length === 1
@@ -379,6 +378,7 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
         setReset(v => v + 1)
     }
     function switchGarden(byCreator: boolean, nextName = '') {
+        setFitAll(false)
         setGrouped(byCreator)
         setName(nextName)
         overview()
@@ -443,7 +443,7 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                             onComposed={pending ? undefined : onComposed}
                             creators={grouped ? creators : undefined} creator={creator} label={label}
                             assets={assets} entries={allEntries} selected={selected} offsets={offsets} arranging={arranging}
-                            reduced={reduced} playing={playing} reset={reset} onSelect={setFocus} onMove={move} />
+                            reduced={reduced} playing={playing} reset={reset} fitAll={fitAll} onSelect={setFocus} onMove={move} />
                     </Canvas>
                 </CanvasBoundary>
                 {panoramic && !creator && <span ref={label} className={styles.name} aria-hidden="true" />}
@@ -481,7 +481,7 @@ export default function GardenScene({ active, projection, onReady, onComposed, f
                         ? <ArchiveButton kind="icon" onClick={() => { save({}); overview() }}
                             title="Reset layout" aria-label="Reset layout"><RotateCcw /></ArchiveButton>
                         : <ArchiveButton kind="icon" title="Fit all memories"
-                            aria-label="Fit all memories" onClick={overview}><Focus /></ArchiveButton>}
+                            aria-label="Fit all memories" onClick={() => { setFitAll(true); overview() }}><Focus /></ArchiveButton>}
                     {creator && <ArchiveButton className={styles.arrange} title="All creators" aria-label="All creators"
                         onClick={() => switchGarden(true)}><ArrowLeft /><span>All creators</span></ArchiveButton>}
                     {!grouped && <ArchiveButton className={styles.arrange} kind={arranging ? 'primary' : 'secondary'}

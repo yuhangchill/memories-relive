@@ -1,5 +1,5 @@
 import type { MemoryWithTraces } from '@/db'
-import { fieldOfView, frameGarden, gardenAsset, scanEnvelope, type GardenAsset, type GardenMemory, type Point } from './garden'
+import { fieldOfView, frameGarden, gardenAsset, scanEnvelope, tilt, type GardenAsset, type GardenMemory, type Point } from './garden'
 
 export type CreatorGarden = { name: string; ids: string[] }
 
@@ -38,7 +38,8 @@ function localCloud({ name, ids }: CreatorGarden, aspect: number) {
     const points = ids.map((_, i): Point => {
         const angle = rotation + i * 2.4 + (random() - 0.5) * 0.3
         const radius = 1.84 * Math.sqrt(i + 0.5)
-        return [Math.cos(angle) * radius * stretch, Math.sin(angle) * radius / stretch, 0]
+        // Leave room along the foreshortened axis for the scans behind it.
+        return [Math.cos(angle) * radius * stretch, Math.sin(angle) * radius * 1.32, 0]
     })
     const { target } = frameGarden(points.map(center => ({ center, extent: scanEnvelope })), aspect)
     let radius = 0
@@ -54,10 +55,11 @@ function localCloud({ name, ids }: CreatorGarden, aspect: number) {
 // plane. The depth buffer and perspective camera also see the original
 // volume of each scan, including when a nearer scan passes in front.
 export type PlanePoint = [number, number]
-const rise = 0.755
-const run = Math.sqrt(1 - rise * rise)
+// Match the rotation already applied to each PLY by tiltedPoint.
+const rise = Math.sin(tilt)
+const run = Math.cos(tilt)
 const slope = Math.tan(fieldOfView * Math.PI / 360)
-const overview = { target: [0, 0, 0] as Point, distance: 9 }
+export const planeNormal: Point = [0, run, rise]
 
 export function planePosition(x: number, forward: number): Point {
     return [x, rise * forward, -run * forward]
@@ -67,15 +69,10 @@ export function forwardOf(point: Point) {
     return point[1] * rise - point[2] * run
 }
 
-// The perspective divide supplies foreshortening and parallax. An additional
-// bounded size curve gives distant scans a stronger sense of recession
-// without stretching distances on the map.
-export function depthScale(forward: number) {
-    return 1 - 0.67 * Math.tanh(0.39 * forward)
-}
-
 type Site = { x: number; forward: number; radius: number }
-const gap = 3.3
+const gap = 2.4
+const baseScale = 0.26
+const openingDistance = 5.4
 
 // Best-candidate sampling on the ground, not in the projected image.
 // Only the outline of the available area follows the camera frustum.
@@ -98,40 +95,30 @@ function placeGarden(sites: Site[], radius: number, aspect: number, random: () =
     return best
 }
 
-// For a given map scale, find the range of translations which keeps every
-// scan envelope inside the frustum. Allow more black space below the field.
-function fitPlane(points: Map<string, PlanePoint>, aspect: number, scale: number, lift: number) {
-    const [w, h, d] = scanEnvelope
-    const { distance } = overview
+// Find the closest camera that fits all four sides of the perspective
+// frustum. At a given forward coordinate f its depth is cameraZ + run * f.
+// Only the camera moves. Adding scans never shrinks the models to fit.
+function fitPlane(points: PlanePoint[], aspect: number, lift = 0) {
+    if (!points.length) return { target: planePosition(0, 0), distance: openingDistance }
+    const [w, h, d] = scanEnvelope.map(value => value * baseScale)
     const side = slope * aspect * 0.95
-    let front = Infinity, back = -Infinity
-    for (const [, f] of points.values()) {
-        front = Math.min(front, f * scale)
-        back = Math.max(back, f * scale)
+    const top = 0.94 * slope
+    const bottom = top - 4 * lift * slope
+    let front = Infinity, back = -Infinity, right = -Infinity, left = Infinity
+    for (const [x, f] of points) {
+        front = Math.min(front, f)
+        back = Math.max(back, f)
+        right = Math.max(right, x + w - side * run * f)
+        left = Math.min(left, x - w + side * run * f)
     }
-    // Centre the projected silhouettes, not the midpoint of the map.
-    const edge = (f: number, sign: number) => {
-        const size = scale * depthScale(f)
-        return (rise * f + sign * h * size) / (distance + run * f - d * size)
-    }
-    let low = -distance * slope / (rise + run * slope) - front, high = distance * slope / (rise - run * slope) - back
-    if (low > high) return null
-    for (let i = 0; i < 18; i++) {
-        const mid = (low + high) / 2
-        if (edge(front + mid, -1) + edge(back + mid, 1) < 4 * slope * lift) low = mid
-        else high = mid
-    }
-    const offset = (low + high) / 2
-    if (edge(front + offset, -1) < -0.94 * slope || edge(back + offset, 1) > 0.94 * slope) return null
-    let left = -Infinity, right = Infinity
-    for (const [x, f] of points.values()) {
-        const forward = f * scale + offset
-        const size = scale * depthScale(forward)
-        const limit = side * (distance + run * forward - d * size) - w * size
-        left = Math.max(left, -limit - x * scale)
-        right = Math.min(right, limit - x * scale)
-    }
-    return left <= right ? [0.5 * (left + right), offset] : null
+    const high = rise * back + h, low = rise * front - h
+    const horizontal = (right - left) / (2 * side)
+    const vertical = (high - low - run * (top * back + bottom * front)) / (top + bottom)
+    const cameraZ = d + Math.max(horizontal, vertical)
+    const near = cameraZ + run * front - d, far = cameraZ + run * back - d
+    const y = (high * near + low * far - 4 * lift * slope * near * far) / (near + far)
+    const target = planePosition((left + right) / 2, y / rise)
+    return { target, distance: cameraZ - target[2] }
 }
 
 export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
@@ -141,7 +128,7 @@ export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
         const { points, radius } = localCloud(creator, aspect)
         const site = sites.length
             ? placeGarden(sites, radius, aspect, randomFor('place/' + creator.name))
-            : { x: creators.length > 1 ? -0.13 * aspect : 0, forward: creators.length > 1 ? -0.11 : 0, radius }
+            : { x: creators.length > 1 ? -0.13 * aspect : 0, forward: 0, radius }
         sites.push(site)
         return { ...site, creator, points }
     })
@@ -155,26 +142,24 @@ export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
         }
     }
     const anchors = new Map<string, PlanePoint>()
-    for (const { x, forward, creator, points } of groups) {
-        creator.ids.forEach((id, i) => anchors.set(id, [x * span + points[i][0], forward * span + points[i][1]]))
-    }
-    let baseScale = 0, high = 2
-    let offset = [0, 0]
-    for (let i = 0; i < 22; i++) {
-        const scale = (baseScale + high) / 2
-        const fit = fitPlane(anchors, aspect, scale, creators.length > 1 ? 0.041 : 0)
-        if (fit) {
-            baseScale = scale
-            offset = fit
-        } else high = scale
-    }
     const positions = new Map<string, Point>()
-    for (const [id, p] of anchors) {
-        p[0] = p[0] * baseScale + offset[0]
-        p[1] = p[1] * baseScale + offset[1]
-        positions.set(id, planePosition(...p))
+    for (const { x, forward, creator, points } of groups) {
+        creator.ids.forEach((id, i) => {
+            const p: PlanePoint = [(x * span + points[i][0]) * baseScale, (forward * span + points[i][1]) * baseScale]
+            anchors.set(id, p)
+            positions.set(id, planePosition(...p))
+        })
     }
-    return { anchors, positions, overview, baseScale }
+
+    const overview = fitPlane([...anchors.values()], aspect, creators.length > 1 ? 0.041 : 0)
+    // Aim just in front of the largest cluster to leave room for foreground scans.
+    // The fit button still has a separate framing of the entire map.
+    const first = groups[0]
+    const opening = creators.length < 3 ? overview : {
+        target: planePosition(first.x * span * baseScale * 0.8, -scanEnvelope[2] * baseScale),
+        distance: Math.min(overview.distance, openingDistance),
+    }
+    return { anchors, positions, overview, opening, baseScale }
 }
 
 export type CreatorField = ReturnType<typeof planCreatorGardens>
@@ -184,34 +169,9 @@ export function creatorView(field: CreatorField, aspect: number, creator?: Creat
     if (focus) {
         const target = field.positions.get(focus.id)!
         const fit = frameGarden([{ center: target, extent: focus.extent }], aspect, 1.25)
-        let distance = 3.6
-        const [x, forward] = field.anchors.get(focus.id)!
-        for (const [id, p] of field.anchors) {
-            if (id !== focus.id) distance = Math.min(distance, 1.8 * Math.hypot(p[0] - x, p[1] - forward))
-        }
-        distance = Math.max(0.9, distance, field.baseScale * fit.distance)
-        return { target, distance, magnification: distance / fit.distance }
+        return { target, distance: fit.distance * field.baseScale }
     }
-    if (!creator) return { ...field.overview, magnification: 0 }
-    const points = creator.ids.map(id => field.anchors.get(id)!)
-    const xs = points.map(p => p[0]), fs = points.map(p => p[1])
-    const x = (Math.min(...xs) + Math.max(...xs)) / 2
-    const forward = (Math.min(...fs) + Math.max(...fs)) / 2
-    let distance = 0.9
-    for (const [px, f] of points) {
-        const [dx, dy, dz] = planePosition(px - x, f - forward)
-        const size = field.baseScale * depthScale(f - forward)
-        const half = Math.max((Math.abs(dx) + scanEnvelope[0] * size) / aspect, Math.abs(dy) + scanEnvelope[1] * size)
-        distance = Math.max(distance, dz + scanEnvelope[2] * size + 1.1 * half / slope)
-    }
-    return { target: planePosition(x, forward), distance, magnification: 0 }
-}
-
-// Convert a drag into a displacement of the observer on the same map.
-// The axes are measured at the centre of the view, including optical zoom.
-export function walkPlane(origin: PlanePoint, dx: number, dy: number, height: number, distance: number, zoom: number): PlanePoint {
-    const unit = 2 * slope * distance / (height * zoom)
-    return [origin[0] - dx * unit, origin[1] + dy * unit / rise]
+    return creator ? fitPlane(creator.ids.map(id => field.anchors.get(id)!), aspect) : field.opening
 }
 
 // Ease out just enough to keep the two bearings in view during a long

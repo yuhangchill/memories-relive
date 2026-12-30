@@ -1,10 +1,13 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
 import { useThree } from '@react-three/fiber'
-import { Mesh, Raycaster, Vector2 } from 'three'
+import { Mesh, Plane, Raycaster, Vector2, Vector3 } from 'three'
+import { forwardOf, planeNormal } from '@/lib/garden-creators'
+
+const ground = new Plane(new Vector3(...planeNormal))
 
 interface Props {
     label: RefObject<HTMLSpanElement | null>
-    onWalk: (dx: number, dy: number) => void
+    onWalk: (dx: number, forward: number) => void
 }
 
 // A one-pointer drag walks the plane. A second contact hands the gesture
@@ -42,9 +45,21 @@ export function CreatorSpace({ label, onWalk }: Props) {
         // changes. Never refresh a credit from an idle animation frame.
         const raycaster = new Raycaster()
         const pointer = new Vector2()
+        const start = new Vector3(), end = new Vector3()
         const move = (event: PointerEvent) => {
             if (drag?.id === event.pointerId) {
-                walk(event.clientX - drag.x, event.clientY - drag.y)
+                // Keep the grabbed ground point under the pointer. Casting both
+                // rays with the current lens also works after zooming or resizing.
+                const rect = canvas.getBoundingClientRect()
+                const hit = (x: number, y: number, out: Vector3) => {
+                    pointer.set(2 * (x - rect.left) / rect.width - 1, 1 - 2 * (y - rect.top) / rect.height)
+                    raycaster.setFromCamera(pointer, camera)
+                    return raycaster.ray.intersectPlane(ground, out)
+                }
+                if (hit(drag.x, drag.y, start) && hit(event.clientX, event.clientY, end)) {
+                    const delta = start.sub(end)
+                    walk(delta.x, forwardOf(delta.toArray()))
+                }
                 drag.x = event.clientX
                 drag.y = event.clientY
                 return

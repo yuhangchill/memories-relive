@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { arrange, fieldOfView, frameGarden, gardenAsset, openingFrame, planGarden,
     readOffsets, scanBounds, scanEnvelope, type Point } from '../src/lib/garden'
-import { creatorView, depthScale, forwardOf, gardenManifest, planePosition, planCreatorGardens, travelArc, walkPlane } from '../src/lib/garden-creators'
+import { creatorView, forwardOf, gardenManifest, planeNormal, planePosition, planCreatorGardens, travelArc } from '../src/lib/garden-creators'
 import { loadScan } from '../src/lib/garden-scan'
 import { GET, generateStaticParams } from '../src/app/api/garden/[id]/route'
 import seeds from '../src/data/memories.json'
-import { Float32BufferAttribute, PerspectiveCamera, Vector3 } from 'three'
+import { Float32BufferAttribute, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three'
 
 const legacy = { id: 'one', visibility: 'public', model_garden_url: null, model_url: seeds[0].modelSrc,
     model_web_url: null, model_full_url: null, traces: [] }
@@ -217,10 +217,10 @@ test('creator and detail cameras visit the original anchors without rearranging 
                 const extent: Point = [0.7, 1.4, 0.9]
                 const view = creatorView(field, aspect, creator, { id, extent })
                 assert.deepEqual(view.target, center)
-                assert.ok(view.distance > 0 && view.distance <= field.overview.distance)
+                assert.ok(view.distance > 0)
                 const fit = frameGarden([{ center, extent }], aspect, 1.25)
-                assert.ok(Math.abs(view.distance / view.magnification - fit.distance) < 1e-8)
-                const scale = field.baseScale * depthScale(forwardOf(center) - forwardOf(personal.target))
+                assert.ok(Math.abs(view.distance / field.baseScale - fit.distance) < 1e-8)
+                const scale = field.baseScale
                 const height = (personal.distance + personal.target[2] - center[2] - scale * scanEnvelope[2])
                     * Math.tan(fieldOfView * Math.PI / 360)
                 assert.ok(Math.abs(personal.target[0] - center[0]) + scale * scanEnvelope[0] < height * aspect)
@@ -242,7 +242,7 @@ test('nearby visits move directly and long crossings keep both anchors in frame 
     }
 })
 
-test('initial framing leaves space below the foreground and separates creators on the map', () => {
+test('Fit all frames the complete space with a little more room below the foreground', () => {
     const creators = [1, 6, 3, 1, 2, 1, 20, 1, 1, 1].map((count, i) => ({
         name: 'Garden ' + i, ids: Array.from({ length: count }, (_, j) => i + '/' + j),
     }))
@@ -255,10 +255,9 @@ test('initial framing leaves space below the foreground and separates creators o
         for (const group of creators) {
             for (const id of group.ids) {
                 const center = positions.get(id)!
-                const [x, y, z] = center
-                const scale = baseScale * depthScale(forwardOf(center))
-                const radius = scanEnvelope[0] * scale
-                const depth = overview.distance - z - scanEnvelope[2] * scale
+                const [x, y, z] = center.map((v, i) => v - overview.target[i])
+                const radius = scanEnvelope[0] * baseScale
+                const depth = overview.distance - z - scanEnvelope[2] * baseScale
                 const halfHeight = depth * Math.tan(fieldOfView * Math.PI / 360)
                 assert.ok(Math.abs(x) + radius < halfHeight * aspect)
                 assert.ok(Math.abs(y) + radius < halfHeight)
@@ -268,7 +267,8 @@ test('initial framing leaves space below the foreground and separates creators o
                     if (group === other) continue
                     for (const neighbor of other.ids) {
                         const [nx, ny, nz] = positions.get(neighbor)!
-                        assert.ok(Math.hypot(nx - x, ny - y, nz - z) > (2 * scanEnvelope[0] + 2) * baseScale)
+                        const dist = Math.hypot(nx - center[0], ny - center[1], nz - center[2])
+                        assert.ok(dist > (2 * scanEnvelope[0] + 2) * baseScale)
                     }
                 }
             }
@@ -278,27 +278,48 @@ test('initial framing leaves space below the foreground and separates creators o
     }
 })
 
-test('drag walks a level map with parallax, reversible forward motion and zoom compensation', () => {
-    const camera = new PerspectiveCamera(fieldOfView, 2.14, 0.04, 600)
-    const project = (f: number, observer: [number, number]) => {
-        camera.position.set(...planePosition(...observer))
-        camera.position.z += 9
+test('By creator opens near a collection with more memories beyond the frame', () => {
+    const creators = Array.from({ length: 22 }, (_, i) => ({ name: String(i), ids: [String(i)] }))
+    creators[0].ids = Array.from({ length: 7 }, (_, i) => 'group-' + i)
+    for (const aspect of [0.62, 1, 2.14]) {
+        const field = planCreatorGardens(creators, aspect)
+        const start = creatorView(field, aspect)
+        assert.ok(start.distance < field.overview.distance)
+        const camera = new PerspectiveCamera(fieldOfView, aspect, 0.04, 600)
+        camera.position.set(...start.target)
+        camera.position.z += start.distance
         camera.updateMatrixWorld()
-        const centre = new Vector3(...planePosition(0, f)).project(camera)
-        const edge = new Vector3(...planePosition(depthScale(f - observer[1]), f)).project(camera)
-        return { x: centre.x, y: centre.y, scale: edge.x - centre.x }
+        const visible = [...field.positions.values()].filter(center => {
+            const { x, y, z } = new Vector3(...center).project(camera)
+            return Math.abs(x) < 1 && Math.abs(y) < 1 && Math.abs(z) < 1
+        })
+        assert.ok(visible.length > 1 && visible.length < field.positions.size)
     }
-    const origin: [number, number] = [0, 0]
-    const side = walkPlane(origin, 120, 0, 600, 9, 1)
-    const forward = walkPlane(origin, 0, 90, 600, 9, 1)
-    assert.ok(side[0] < 0 && side[1] === 0 && forward[0] === 0 && forward[1] > 0)
-    assert.ok(project(-2, side).x > project(4, side).x * 1.4)
-    for (const f of [-2, 0, 4]) {
-        assert.equal(project(f, side).y, project(f, origin).y)
-        assert.ok(project(f, forward).scale > project(f, origin).scale)
-        assert.ok(project(f, forward).y < project(f, origin).y)
+})
+
+test('pinhole projection and drag rays agree throughout the tilted plane', () => {
+    const ground = new Plane(new Vector3(...planeNormal))
+    const ray = new Raycaster()
+    for (const aspect of [0.62, 2.14]) {
+        const camera = new PerspectiveCamera(fieldOfView, aspect, 0.04, 600)
+        camera.position.z = 5.4
+        camera.updateMatrixWorld()
+        function hit(x: number, y: number) {
+            ray.setFromCamera(new Vector2(x, y), camera)
+            return ray.ray.intersectPlane(ground, new Vector3())!
+        }
+        const front = hit(0, -0.65), back = hit(0, 0.65)
+        const nearStep = hit(0.25, -0.65).distanceTo(front)
+        const farStep = hit(0.25, 0.65).distanceTo(back)
+        assert.ok(farStep > nearStep * 2)
+        const nearDepth = camera.position.z - front.z, farDepth = camera.position.z - back.z
+        assert.ok(Math.abs(farStep / nearStep - farDepth / nearDepth) < 1e-8)
+
+        // Drag a point off-axis, then recover exactly the same world point.
+        const grabbed = hit(-0.42, 0.35)
+        const delta = grabbed.clone().sub(hit(0.19, -0.25))
+        camera.position.add(new Vector3(...planePosition(delta.x, forwardOf(delta.toArray()))))
+        camera.updateMatrixWorld()
+        assert.ok(hit(0.19, -0.25).distanceTo(grabbed) < 1e-8)
     }
-    assert.deepEqual(walkPlane(side, -120, 0, 600, 9, 1), origin)
-    assert.deepEqual(walkPlane(forward, 0, -90, 600, 9, 1), origin)
-    assert.deepEqual(walkPlane(origin, 0, 180, 600, 9, 2), forward)
 })
