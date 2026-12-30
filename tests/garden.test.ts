@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { arrange, fieldOfView, frameGarden, gardenAsset, openingFrame, planGarden,
     readOffsets, scanBounds, scanEnvelope, type Point } from '../src/lib/garden'
+import { gardenManifest, planCreatorGardens } from '../src/lib/garden-creators'
 import { loadScan } from '../src/lib/garden-scan'
 import { GET, generateStaticParams } from '../src/app/api/garden/[id]/route'
 import seeds from '../src/data/memories.json'
@@ -155,4 +156,61 @@ test('only finite saved offsets are applied, and storage may be unavailable', t 
     assert.deepEqual(readOffsets(), {})
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('Blocked') } })
     assert.deepEqual(readOffsets(), {})
+})
+
+test('creator gardens include every eligible memory once, even for one-off or blank names', () => {
+    const { assets, creators } = gardenManifest([
+        { ...legacy, id: 'a', creator_name: '  Zoë ' },
+        { ...legacy, id: 'b', creator_name: '梅' },
+        { ...legacy, id: 'c', creator_name: null },
+        { ...legacy, id: 'd', creator_name: 'Zoe\u0308' },
+        { ...legacy, id: 'e', creator_name: '  ' },
+        { ...legacy, id: 'f', creator_name: 'Hidden', visibility: 'private' },
+        { ...legacy, id: 'g', creator_name: 'Missing', model_url: null },
+    ])
+    assert.deepEqual(assets.map(a => a.id), ['a', 'b', 'c', 'd', 'e'])
+    assert.deepEqual(creators, [
+        { name: 'Zoë', ids: ['a', 'd'] },
+        { name: '梅', ids: ['b'] },
+        { name: 'Anonymous', ids: ['c', 'e'] },
+    ])
+})
+
+test('creator gardens occupy separate volumes and fit the same overview across reloads', () => {
+    const creators = [1, 6, 3, 1, 2, 1, 20, 1, 1, 1].map((count, i) => ({
+        name: 'Garden ' + i, ids: Array.from({ length: count }, (_, j) => i + '/' + j),
+    }))
+    for (const aspect of [0.46, 1, 2.1, 3.2]) {
+        const plan = planCreatorGardens(creators, aspect)
+        assert.deepEqual(plan, planCreatorGardens(creators, aspect))
+        const { positions, overview } = plan
+        assert.equal(positions.size, creators.flatMap(c => c.ids).length)
+        const depths = new Set<number>()
+        const project = ([x, y, z]: Point) => {
+            const scale = overview.distance / (overview.distance + overview.target[2] - z)
+            return { x: (x - overview.target[0]) * scale, y: (y - overview.target[1]) * scale,
+                radius: scanEnvelope[0] * scale }
+        }
+        for (const group of creators) {
+            for (const id of group.ids) {
+                const [x, y, z] = positions.get(id)!
+                depths.add(Math.round(z))
+                const depth = overview.distance + overview.target[2] - z - scanEnvelope[2]
+                const halfHeight = depth * Math.tan(fieldOfView * Math.PI / 360)
+                assert.ok(Math.abs(x - overview.target[0]) + scanEnvelope[0] < halfHeight * aspect)
+                assert.ok(Math.abs(y - overview.target[1]) + scanEnvelope[1] < halfHeight)
+                const here = project([x, y, z])
+                for (const other of creators) {
+                    if (group === other) continue
+                    for (const neighbor of other.ids) {
+                        const point = positions.get(neighbor)!
+                        const there = project(point)
+                        assert.ok(Math.hypot(point[0] - x, point[1] - y, point[2] - z) > 2 * scanEnvelope[0])
+                        assert.ok(Math.hypot(here.x - there.x, here.y - there.y) > here.radius + there.radius + 1)
+                    }
+                }
+            }
+        }
+        assert.ok(depths.size > 4)
+    }
 })

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { CloudData, Point, Scan } from '@/lib/garden'
@@ -42,8 +42,8 @@ const fragmentShader = /* glsl */ `
     }
 `
 
-function Pixels({ data, quiet, playing, order, mask = false, onFormed }: {
-    data: CloudData; quiet: boolean; playing: boolean; order: number; mask?: boolean
+function Pixels({ data, intensity, playing, order, mask = false, onFormed }: {
+    data: CloudData; intensity: number; playing: boolean; order: number; mask?: boolean
     onFormed?: () => void
 }) {
     const points = useRef<THREE.Points>(null)
@@ -59,20 +59,21 @@ function Pixels({ data, quiet, playing, order, mask = false, onFormed }: {
         const uniforms = (cloud.material as THREE.ShaderMaterial).uniforms
         const elapsed = Math.min(dt, 0.08)
         if (playing) uniforms.time.value += elapsed
-        const goal = quiet ? 0.035 : 1
         if (arrival.current === null) {
             // Stagger fast bursts. A late scan can start forming immediately.
             arrival.current = Math.min(0, clock.elapsedTime - Math.min(order * 0.14, 0.75))
-            uniforms.intensity.value = goal
+            uniforms.intensity.value = intensity
         }
         if (uniforms.reveal.value < 1) {
             arrival.current += Math.min(dt, 0.05)
             uniforms.reveal.value = playing ? THREE.MathUtils.clamp(arrival.current / 0.68, 0, 1) : 1
             if (uniforms.reveal.value === 1) onFormed?.()
         }
-        const light = THREE.MathUtils.damp(uniforms.intensity.value, goal, 6, elapsed)
-        uniforms.intensity.value = Math.abs(light - goal) < 0.002 ? goal : light
-        if (uniforms.intensity.value !== goal) invalidate()
+        const light = THREE.MathUtils.damp(uniforms.intensity.value, intensity, 6, elapsed)
+        uniforms.intensity.value = !playing || Math.abs(light - intensity) < 0.002 ? intensity : light
+        if (uniforms.intensity.value !== intensity) invalidate()
+        cloud.visible = uniforms.intensity.value > 0
+        if (!cloud.visible) return
 
         cloud.getWorldPosition(center)
         const distance = Math.max(0.1, center.distanceTo(camera.position))
@@ -104,21 +105,36 @@ interface CloudProps {
     center: Point
     order: number
     playing: boolean
-    quiet: boolean
+    intensity: number
     arranging: boolean
     onSelect: () => void
     onDrag: (delta: Point) => void
 }
 
-export function GardenCloud({ scan, center, order, playing, quiet, arranging, onSelect, onDrag, onFormed }: CloudProps) {
+export function GardenCloud({ scan, center, order, playing, intensity, arranging, onSelect, onDrag, onFormed }: CloudProps) {
     const group = useRef<THREE.Group>(null)
     const drag = useRef<{ plane: THREE.Plane; offset: THREE.Vector3; pointer: number } | null>(null)
     const invalidate = useThree(s => s.invalidate)
     // Raycast only a representative subset instead of hundreds of thousands of vertices.
     const proxy = useMemo(() => scan.positions.subarray(0, 2400 * 3), [scan])
+    const target = useMemo(() => new THREE.Vector3(...center), [center])
+    const placed = useRef(false)
+
+    // Keep the same points mounted as the two arrangements move apart. During
+    // manual placement the pointer owns the group until the drag ends.
+    useLayoutEffect(() => {
+        if (!placed.current || !playing) group.current!.position.copy(target)
+        placed.current = true
+    }, [playing, target])
+    useFrame((_, dt) => {
+        if (!playing) return
+        const position = group.current!.position
+        if (position.equals(target)) return
+        position.lerp(target, 1 - Math.exp(-6 * dt))
+        if (position.distanceToSquared(target) < 0.000001) position.copy(target)
+    }, -0.5)
 
     function start(event: ThreeEvent<PointerEvent>) {
-        if (quiet) return
         event.stopPropagation()
         if (!arranging || !event.isPrimary || event.button !== 0) return
         const origin = group.current!.position
@@ -147,19 +163,19 @@ export function GardenCloud({ scan, center, order, playing, quiet, arranging, on
     }
 
     return (
-        <group ref={group} position={center}>
-            <Pixels data={scan} order={order} playing={playing} quiet={quiet} onFormed={onFormed} />
-            {scan.highlight && <Pixels data={scan.highlight} order={order} playing={playing} quiet={quiet} mask />}
-            <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish}
+        <group ref={group}>
+            <Pixels data={scan} order={order} playing={playing} intensity={intensity} onFormed={onFormed} />
+            {scan.highlight && <Pixels data={scan.highlight} order={order} playing={playing} intensity={intensity} mask />}
+            {intensity === 1 && <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish}
                 onClick={event => {
-                    if (arranging || quiet || event.delta > 5) return
+                    if (arranging || event.delta > 5) return
                     event.stopPropagation()
                     onSelect()
                 }}>
                 <bufferGeometry>
                     <bufferAttribute attach="attributes-position" args={[proxy, 3]} />
                 </bufferGeometry>
-            </points>
+            </points>}
         </group>
     )
 }
