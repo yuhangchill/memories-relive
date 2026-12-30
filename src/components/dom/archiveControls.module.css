@@ -1,3 +1,14 @@
+/* The Garden picker and the editable detail title share one type scale. */
+.memoryName, .panelTitle {
+    font: 400 15px var(--font-space-grotesk), sans-serif;
+}
+
+.panelTitle {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
 /* The same stationary controls float over the archive and detail views. */
 .button {
     --size: 40px;
@@ -111,6 +122,8 @@
 }
 
 @media (max-width: 640px) {
+    .memoryName { font-size: 14px; }
+    .panelTitle { font-size: 15px; }
     .button { padding-inline: 15px; gap: 6px; }
 }
 

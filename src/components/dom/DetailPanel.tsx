@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { useStore } from '@/store'
 import { MapboxMemoryMap } from '@/components/dom/MapboxMemoryMap'
 import { MemoryImage } from './MemoryImage'
+import controls from './archiveControls.module.css'
 import { originalImageUrl } from '@/lib/memoryImages'
 import { motion, AnimatePresence } from 'framer-motion'
 import { FileText, Image as ImageIcon, MapPin, Clock, Info } from 'lucide-react'
@@ -75,7 +76,7 @@ export function DetailPanel({ settled = true }: { settled?: boolean }) {
                     title="Show details"
                 >
                     <Info size={14} strokeWidth={1.8} />
-                    <span className="max-w-[35vw] truncate text-[12px] font-medium tracking-wide">
+                    <span className={`${controls.panelTitle} max-w-[35vw] truncate`}>
                         {activeMemory.title}
                     </span>
                 </motion.button>
@@ -108,7 +109,7 @@ export function DetailPanel({ settled = true }: { settled?: boolean }) {
                     {/* ── Header ── */}
                     <div className="flex-shrink-0 px-5 pt-5 pb-4 flex items-center justify-between">
                         <div className="flex-1 min-w-0">
-                            <h3 className="text-[14px] font-semibold text-white/90 tracking-wide truncate">
+                            <h3 className={`${controls.panelTitle} text-white/90 line-clamp-2 wrap-anywhere`}>
                                 {activeMemory.title}
                             </h3>
                         </div>

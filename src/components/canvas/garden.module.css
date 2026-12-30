@@ -27,6 +27,27 @@
 
 .stage:active { cursor: grabbing; }
 .garden[data-arranging=true] .stage { cursor: move; }
+.garden[data-grouped=true] { background: #000; }
+
+.name {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: min(70vw, 240px);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    padding: 4px 8px;
+    font-size: 11px;
+    line-height: 14px;
+    letter-spacing: .025em;
+    color: #eee;
+    text-shadow: 0 0 2px #000, 0 1px 4px #000, 0 0 8px #000;
+    background: radial-gradient(ellipse, #000a, transparent 72%);
+    pointer-events: none;
+}
+
+.name:empty { display: none; }
 
 .toolbar, .picker, .index {
     display: flex;
@@ -49,12 +70,41 @@
 @keyframes loadingStatus { from { opacity: 0; } }
 
 .toolbar {
-    margin-top: 16px;
+    margin-top: 12px;
     pointer-events: none;
 }
 
+.modes, .modes button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 99px;
+    font-weight: 500;
+    pointer-events: auto;
+}
+
+.modes {
+    flex: none;
+    padding: 3px;
+    gap: 0;
+    height: 40px;
+    border: 1px solid #ffffff1a;
+    color: #c9c9c9;
+    background: #151515e6;
+}
+
+.modes button { padding-inline: 14px; height: 100%; cursor: pointer; }
+.modes button[aria-pressed=true] { background: var(--accent); color: #0a0a0a; }
+.modes button[aria-pressed=false]:hover { color: white; }
+
+.modes button:focus-visible {
+    outline: 1px solid white;
+    outline-offset: 2px;
+}
+
 .hint {
-    margin-right: auto;
+    margin-left: auto;
     color: #aaa;
     line-height: 1.5;
     font-size: 12px;
@@ -87,12 +137,11 @@
     appearance: auto;
     color-scheme: dark;
     cursor: pointer;
-    background-color: #080808;
+    background-color: transparent;
     max-width: min(calc(100vw - 570px), 380px);
     min-width: 0;
     height: 42px;
     text-overflow: ellipsis;
-    font-size: 15px;
 }
 
 @media (pointer: coarse) {
@@ -111,10 +160,12 @@
     .caption { grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); }
     .index { justify-content: center; gap: 0; }
     .picker { gap: 0; }
-    .picker select { max-width: min(46vw, calc(100vw - 270px)); font-size: 14px; }
+    .picker select { max-width: min(46vw, calc(100vw - 270px)); }
     .number { display: none; }
     .hint { font-size: 11px; }
-    .toolbar { margin-top: 10px; gap: 6px; }
+    .toolbar { margin-top: 10px; gap: 6px; font-size: 12px; }
+    .modes button { padding-inline: 10px; }
+    .garden[data-grouped=true] .picker select { max-width: min(46vw, calc(100vw - 218px)); }
     .hint button { max-width: 100%; padding: 0 9px; font-size: 12px; line-height: 1.2; white-space: normal; }
     .actions { gap: 4px; }
     .caption { gap: 2px; }
@@ -123,6 +174,7 @@
 }
 
 @media (max-width: 379px) {
+    .modes svg { display: none; }
     .caption { margin-inline: 10px; grid-template-columns: auto minmax(0, 1fr) 44px; }
     .picker select { max-width: max(48px, calc(100vw - 250px)); }
     .caption .open { width: var(--size); padding: 0; }
@@ -132,6 +184,8 @@
 
 @media (max-height: 480px) {
     .stage { inset-block-end: 0; }
+    .garden[data-grouped=true] .stage { inset-block-end: 36px; }
+    .modes { height: 34px; }
     .caption { padding-block: 0 5px; }
     .toolbar { margin-top: 4px; }
 }

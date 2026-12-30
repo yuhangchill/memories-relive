@@ -46,9 +46,10 @@ function Archive() {
   const [lastMemory, setLastMemory] = useState(params.get('memory'))
   const focus = active === 'garden' ? detailId ?? params.get('memory') : lastMemory
   const reduced = useReducedMotion()
-  const [entering, setEntering] = useState(() => active === 'garden' && !focus && !reduced)
+  // Match the server's first frame before applying the browser's motion preference.
+  const [entering, setEntering] = useState(() => active === 'garden' && !focus)
   const reveal = useCallback(() => setEntering(false), [])
-  const intro = entering && !reduced && active === 'garden' && !focus
+  const intro = entering && active === 'garden' && !focus
 
   useEffect(() => {
     if (memories.length === 0) void fetchMemories().then(() => {
@@ -61,13 +62,13 @@ function Archive() {
   // keyboard input can skip the opening without cancelling the camera move.
   useEffect(() => {
     if (!intro) return
-    const timer = window.setTimeout(reveal, 5000)
+    const timer = window.setTimeout(reveal, reduced ? 0 : 5000)
     window.addEventListener('keydown', reveal, { once: true })
     return () => {
       window.clearTimeout(timer)
       window.removeEventListener('keydown', reveal)
     }
-  }, [intro, reveal])
+  }, [intro, reduced, reveal])
 
   // A slow scene can show its own loading or fallback UI after the grace period.
   useEffect(() => {

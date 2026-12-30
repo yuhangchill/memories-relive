@@ -1,5 +1,11 @@
 # Memories Relived
 
+## v1.6 · December 30, 2026
+
+- Garden opens in Together. Switch to By creator to explore memories grouped by name, including people with a single memory.
+- Drag to explore the groups, scroll to zoom, or use the arrows and picker at the bottom to move between creators. Hover over a group to see its name.
+- Memory titles in the detail view now use Space Grotesk, matching the Garden picker.
+
 ## v1.5 · December 30, 2026
 
 - The archive opens in Garden. Visitors can move between Garden, Grid and Spatial and return to the same memory.

@@ -8,9 +8,11 @@ export type GardenAsset = { id: string; sources: string[]; highlight?: string }
 export type CloudData = { positions: Float32Array; colors: Float32Array }
 export type Scan = CloudData & { extent: Point; highlight?: CloudData }
 
-export function gardenAsset(memory: Pick<MemoryWithTraces,
+export type GardenMemory = Pick<MemoryWithTraces,
     'id' | 'visibility' | 'model_url' | 'model_garden_url' | 'model_web_url' | 'model_full_url' | 'traces'
->): GardenAsset | null {
+>
+
+export function gardenAsset(memory: GardenMemory): GardenAsset | null {
     if (memory.visibility === 'private') return null
     const { model_garden_url, model_web_url, model_url, model_full_url } = memory
     const seed = seeds.find(({ modelSrc }) => modelSrc === (model_web_url || model_url || model_full_url))
