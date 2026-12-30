@@ -6,7 +6,7 @@ import type { CloudData, Point, Scan } from '@/lib/garden'
 // A scan's color stays attached to its point. Depth testing and unfiltered,
 // pixel-aligned squares leave small gaps through which the next layer appears.
 const vertexShader = /* glsl */ `
-    uniform float time, pixelRatio, intensity, mask, sizePx, reveal;
+    uniform float time, pixelRatio, intensity, mask, sizePx, reveal, exposure;
     varying vec3 tint;
 
     void main() {
@@ -32,6 +32,9 @@ const vertexShader = /* glsl */ `
         float glint = pow(max(0., sin(time * 1.35 - p.y * 3.5 + p.x * 2.0)), 6.);
         tint = mix(color, vec3(1.), mask * (0.20 + glint * 0.63));
         tint *= (1.0 - 0.36 * fringe) * intensity * formed * formed;
+        if (exposure > 0.) {
+            tint *= exposure * mix(0.48, 1.24, smoothstep(-1.4, 0.85, p.y));
+        }
     }
 `
 const fragmentShader = /* glsl */ `
@@ -42,14 +45,14 @@ const fragmentShader = /* glsl */ `
     }
 `
 
-function Pixels({ data, intensity, playing, order, mask = false, onFormed }: {
-    data: CloudData; intensity: number; playing: boolean; order: number; mask?: boolean
+function Pixels({ data, intensity, exposure, playing, order, mask = false, onFormed }: {
+    data: CloudData; intensity: number; exposure: number; playing: boolean; order: number; mask?: boolean
     onFormed?: () => void
 }) {
     const points = useRef<THREE.Points>(null)
     const arrival = useRef<number | null>(null)
     const initial = useMemo(() => ({
-        time: { value: 0 }, pixelRatio: { value: 1 }, intensity: { value: 1 },
+        time: { value: 0 }, pixelRatio: { value: 1 }, intensity: { value: 1 }, exposure: { value: 0 },
         mask: { value: Number(mask) }, sizePx: { value: 2 }, reveal: { value: 0 },
     }), [mask])
     const center = useMemo(() => new THREE.Vector3(), [])
@@ -58,6 +61,7 @@ function Pixels({ data, intensity, playing, order, mask = false, onFormed }: {
         const cloud = points.current!
         const uniforms = (cloud.material as THREE.ShaderMaterial).uniforms
         const elapsed = Math.min(dt, 0.08)
+        uniforms.exposure.value = exposure
         if (playing) uniforms.time.value += elapsed
         if (arrival.current === null) {
             // Stagger fast bursts. A late scan can start forming immediately.
@@ -99,19 +103,56 @@ function Pixels({ data, intensity, playing, order, mask = false, onFormed }: {
     )
 }
 
+// A soft trace of the scan's own colour just beneath its lower edge.
+// No visible ground geometry or light source extends between objects.
+function Reflection({ scan, exposure }: { scan: Scan; exposure: number }) {
+    const uniforms = useMemo(() => {
+        const tint = new THREE.Color(0, 0, 0)
+        const sample = new THREE.Color()
+        const count = Math.min(256, scan.colors.length / 3)
+        for (let i = 0; i < count; i++) tint.add(sample.fromArray(scan.colors, i * 3))
+        tint.multiplyScalar(1 / count).convertLinearToSRGB().lerp(new THREE.Color(1, 1, 1), 0.42)
+        return { tint: { value: tint }, exposure: { value: exposure } }
+    }, [scan, exposure])
+    const [w, h] = scan.extent
+    return <mesh position={[0, -h - 0.06, 0]} scale={[w * 4 + 2, 1.8, 1]}>
+        <planeGeometry />
+        <shaderMaterial transparent depthWrite={false} uniforms={uniforms} blending={THREE.AdditiveBlending}
+            vertexShader={`
+                varying vec2 v;
+                void main() {
+                    v = 2. * uv - 1.;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+                }
+            `}
+            fragmentShader={`
+                uniform vec3 tint;
+                uniform float exposure;
+                varying vec2 v;
+                void main() {
+                    float falloff = exp(-4.5 * dot(v, v));
+                    gl_FragColor = vec4(tint, exposure * 0.22 * falloff);
+                }
+            `} />
+    </mesh>
+}
+
 interface CloudProps {
     onFormed?: () => void
     scan: Scan
     center: Point
     order: number
     playing: boolean
+    exhibition: boolean
+    depth: number
     intensity: number
     arranging: boolean
     onSelect: () => void
     onDrag: (delta: Point) => void
 }
 
-export function GardenCloud({ scan, center, order, playing, intensity, arranging, onSelect, onDrag, onFormed }: CloudProps) {
+export function GardenCloud({ scan, center, order, playing, intensity, exhibition, depth,
+    arranging, onSelect, onDrag, onFormed }: CloudProps) {
     const group = useRef<THREE.Group>(null)
     const drag = useRef<{ plane: THREE.Plane; offset: THREE.Vector3; pointer: number } | null>(null)
     const invalidate = useThree(s => s.invalidate)
@@ -119,6 +160,7 @@ export function GardenCloud({ scan, center, order, playing, intensity, arranging
     const proxy = useMemo(() => scan.positions.subarray(0, 2400 * 3), [scan])
     const target = useMemo(() => new THREE.Vector3(...center), [center])
     const placed = useRef(false)
+    const exposure = exhibition ? THREE.MathUtils.clamp(1 + depth * 1.35, 0.22, 1.35) : 0
 
     // Keep the same points mounted as the two arrangements move apart. During
     // manual placement the pointer owns the group until the drag ends.
@@ -164,8 +206,9 @@ export function GardenCloud({ scan, center, order, playing, intensity, arranging
 
     return (
         <group ref={group}>
-            <Pixels data={scan} order={order} playing={playing} intensity={intensity} onFormed={onFormed} />
-            {scan.highlight && <Pixels data={scan.highlight} order={order} playing={playing} intensity={intensity} mask />}
+            {exhibition && <Reflection scan={scan} exposure={exposure} />}
+            <Pixels data={scan} order={order} playing={playing} intensity={intensity} exposure={exposure} onFormed={onFormed} />
+            {scan.highlight && <Pixels data={scan.highlight} order={order} playing={playing} intensity={intensity} exposure={exposure} mask />}
             {intensity === 1 && <points visible={false} onPointerDown={start} onPointerMove={move} onPointerUp={finish}
                 onClick={event => {
                     if (arranging || event.delta > 5) return

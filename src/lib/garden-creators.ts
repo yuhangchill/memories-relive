@@ -1,5 +1,5 @@
 import type { MemoryWithTraces } from '@/db'
-import { frameGarden, gardenAsset, scanEnvelope, type GardenAsset, type GardenMemory, type Point } from './garden'
+import { fieldOfView, frameGarden, gardenAsset, scanEnvelope, type GardenAsset, type GardenMemory, type Point } from './garden'
 
 export type CreatorGarden = { name: string; ids: string[] }
 
@@ -29,70 +29,89 @@ function randomFor(name: string) {
     }
 }
 
-// Each garden has its own orientation and depth profile. Jitter a sunflower
-// distribution so even large collections stay close without forming rows.
+// A collection is a shallow grouping seen from the front. Keep its shape
+// when the camera moves from the whole exhibition to just this creator.
 function localCloud({ name, ids }: CreatorGarden, aspect: number) {
+    if (ids.length === 1) return { points: [[0, 0, 0] as Point], radius: scanEnvelope[0] }
     const random = randomFor(name)
     const rotation = random() * 2 * Math.PI
-    const stretch = Math.max(0.78, Math.min(1.3, Math.pow(aspect, 0.38)))
+    const stretch = Math.max(0.9, Math.min(1.35, Math.pow(aspect, 0.35)))
     const points = ids.map((_, i): Point => {
-        const angle = rotation + i * 2.4 + (random() - 0.5) * 0.46
-        const radius = 1.56 * Math.sqrt(i + 0.5)
-        return [Math.cos(angle) * radius * stretch, Math.sin(angle) * radius / stretch,
-            (random() - 0.5) * 3.4]
+        const angle = rotation + i * 2.4 + (random() - 0.5) * 0.3
+        const radius = 1.65 * Math.sqrt(i + 0.5)
+        return [Math.cos(angle) * radius * stretch, Math.sin(angle) * radius / stretch, 0]
     })
     const { target } = frameGarden(points.map(center => ({ center, extent: scanEnvelope })), aspect)
     let radius = 0
     for (const p of points) {
-        for (let i = 0; i < 3; i++) p[i] -= target[i]
+        p[0] -= target[0]
+        p[1] -= target[1]
         radius = Math.max(radius, Math.hypot(p[0], p[1]))
     }
     return { points, radius: radius + scanEnvelope[0] }
 }
 
-type Island = { x: number; y: number; radius: number }
+type Site = { x: number; y: number; radius: number; scale: number }
+// Leave a little black space even around the smallest distant silhouettes.
+const gap = 1.25
 
-// Pack the largest collections first. Search at varied angles in an expanding
-// ellipse, leaving open space around the entire footprint of each collection.
-export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
-    const islands: Island[] = []
-    const slots: { id: string; center: Point; extent: Point; scale: number }[] = []
-    const stretch = Math.sqrt(aspect)
-    const ordered = [...creators].sort((a, b) => b.ids.length - a.ids.length)
-    for (const creator of ordered) {
-        const cloud = localCloud(creator, aspect)
-        const random = randomFor('place/' + creator.name)
-        const rotation = random() * 2 * Math.PI
-        const gap = 2.3 + random() * 2.1
-        const scale = creators.length === 1 ? 1 : 0.72 + random() * 0.56
-        const radius = cloud.radius * scale
-        let x = 0, y = 0
-        for (let i = 1; islands.length; i++) {
-            const angle = rotation + i * 2.4
-            const distance = Math.sqrt(i) * 1.85
-            x = Math.cos(angle) * distance * stretch
-            y = Math.sin(angle) * distance / stretch
-            // A wide or tall screen would otherwise line up the first few gardens.
-            if (islands.length < 3 && islands.some(p => Math.min(Math.abs(x - p.x), Math.abs(y - p.y)) < 1.8)) continue
-            if (islands.every(p => (x - p.x) ** 2 + (y - p.y) ** 2 >= (radius + p.radius + gap) ** 2)) break
+// Work in units of viewport height. Project the same sloping plane for every
+// site, so the upper part of the frame recedes toward a common horizon.
+function placeGarden(sites: Site[], radius: number, aspect: number, random: () => number) {
+    let best = { x: 0, y: 0, radius, scale: 1 }
+    let clearance = 0
+    for (let i = 0; i < 96; i++) {
+        const x = (random() - 0.5) * aspect
+        const y = 0.35 - 0.79 * random()
+        const scale = 1 - y * 1.42
+        const r = radius * scale
+        let room = Math.min(aspect / 2 - Math.abs(x), 0.39 - y, 0.46 + y) / (r + gap / 2)
+        for (const site of sites) {
+            room = Math.min(room, Math.hypot(site.x - x, site.y - y) / (site.radius + r + gap))
         }
-        islands.push({ x, y, radius })
-        const extent = scanEnvelope.map(value => value * scale) as Point
+        if (room > clearance) {
+            clearance = room
+            best = { x, y, radius: r, scale }
+        }
+    }
+    return best
+}
+
+export function planCreatorGardens(creators: CreatorGarden[], aspect: number) {
+    const sites: Site[] = []
+    const ordered = [...creators].sort((a, b) => b.ids.length - a.ids.length)
+    const groups = ordered.map(creator => {
+        const { points, radius } = localCloud(creator, aspect)
+        const site = sites.length
+            ? placeGarden(sites, radius, aspect, randomFor('place/' + creator.name))
+            : { x: creators.length > 1 ? -0.065 * aspect : 0, y: 0, radius, scale: 1 }
+        sites.push(site)
+        return { ...site, creator, points }
+    })
+
+    // Reserve a gap between projected silhouettes, including the closest ones.
+    let height = 0
+    for (const [i, site] of sites.entries()) {
+        for (let j = 0; j < i; j++) {
+            const other = sites[j]
+            height = Math.max(height, (site.radius + other.radius + gap) /
+                Math.hypot(site.x - other.x, site.y - other.y))
+        }
+    }
+    const slope = Math.tan(fieldOfView * Math.PI / 360)
+    const distance = height / (2 * slope)
+    let fit = distance
+    const positions = new Map<string, Point>()
+    const [w, h, depth] = scanEnvelope
+    for (const { x, y, scale, creator, points } of groups) {
+        const z = distance - distance / scale
         creator.ids.forEach((id, i) => {
-            const [dx, dy, dz] = cloud.points[i]
-            slots.push({ id, scale, extent, center: [x + dx * scale, y + dy * scale, dz * scale] })
+            const px = x * height / scale + points[i][0]
+            const py = y * height / scale + points[i][1]
+            positions.set(id, [px, py, z])
+            const halfHeight = Math.max((Math.abs(px) + w) / aspect, Math.abs(py) + h)
+            fit = Math.max(fit, z + depth + halfHeight * 1.05 / slope)
         })
     }
-
-    // Slide each garden along its camera rays to give it real depth. Undoing
-    // its layout scale here keeps scans life-size when visited, while preserving
-    // the gaps between gardens in the opening projection.
-    const frame = frameGarden(slots, aspect, 1.13)
-    const [cx, cy, cz] = frame.target
-    const distance = frame.distance + cz
-    const positions = new Map<string, Point>()
-    for (const { id, center: [x, y, z], scale } of slots) {
-        positions.set(id, [cx + (x - cx) / scale, cy + (y - cy) / scale, distance + (z - distance) / scale])
-    }
-    return { positions, overview: { target: [cx, cy, 0] as Point, distance } }
+    return { positions, overview: { target: [0, 0, 0] as Point, distance: fit } }
 }

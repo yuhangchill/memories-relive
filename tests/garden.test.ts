@@ -176,7 +176,34 @@ test('creator gardens include every eligible memory once, even for one-off or bl
     ])
 })
 
-test('creator gardens occupy separate volumes and fit the same overview across reloads', () => {
+test('creator groups share a receding plane and keep their own scans at one depth', () => {
+    const creators = [
+        { name: 'A', ids: ['a', 'b', 'c'] },
+        { name: 'B', ids: ['d', 'e'] },
+        ...Array.from({ length: 12 }, (_, i) => ({ name: String(i), ids: [String(i)] })),
+    ]
+    for (const aspect of [0.6, 2.2]) {
+        const { positions } = planCreatorGardens(creators, aspect)
+        const sites = creators.map(({ ids }) => {
+            const points = ids.map(id => positions.get(id)!)
+            const z = points[0][2]
+            assert.ok(points.every(p => p[2] === z))
+            const heights = points.map(p => p[1])
+            return { y: (Math.min(...heights) + Math.max(...heights)) / 2, z }
+        }).sort((a, b) => a.y - b.y)
+        const front = sites[0], back = sites.at(-1)!
+        assert.ok(front.z > back.z)
+        for (const site of sites) {
+            const t = (site.y - front.y) / (back.y - front.y)
+            assert.ok(Math.abs(site.z - (front.z + t * (back.z - front.z))) < 1e-8)
+        }
+        const single = planCreatorGardens([creators[2]], aspect)
+        assert.deepEqual(single.positions.get('0'), single.overview.target)
+        assert.ok(single.overview.distance > scanEnvelope[2])
+    }
+})
+
+test('creator gardens remain separate and fit the same overview across reloads', () => {
     const creators = [1, 6, 3, 1, 2, 1, 20, 1, 1, 1].map((count, i) => ({
         name: 'Garden ' + i, ids: Array.from({ length: count }, (_, j) => i + '/' + j),
     }))

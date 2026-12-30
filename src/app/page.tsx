@@ -138,9 +138,13 @@ function Archive() {
                 {mounted && id === 'grid' && <Gallery active={current} onOpen={open} />}
                 {mounted && id === 'garden' && (
                   <GardenScene active={current && !detailId} focus={focus} onReady={firstScan} projection={project}
+                    initialGrouped={params.get('layout') === 'creators'}
                     onComposed={intro ? reveal : undefined}
-                    onFocus={memory => {
-                      window.history.replaceState(null, '', archiveURL(window.location.href, 'garden', memory))
+                    onFocus={(memory, grouped) => {
+                      const url = archiveURL(window.location.href, 'garden', memory)
+                      if (grouped) url.searchParams.set('layout', 'creators')
+                      else if (grouped === false) url.searchParams.delete('layout')
+                      window.history.replaceState(null, '', url)
                     }}
                     onOpen={open}
                   />
