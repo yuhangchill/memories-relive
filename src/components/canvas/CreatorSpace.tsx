@@ -31,8 +31,8 @@ export function ProjectNames({ labels, creators, positions, entries }: Props) {
             const z = positions.get(ids[0])![2]
             // Some scattered points extend beyond the trimmed scan bounds.
             return {
-                start: new Vector3(left - 0.16, top + 0.4, z),
-                end: new Vector3(right + 0.16, bottom - 0.22, z),
+                start: new Vector3(left - 0.6, top + 0.6, z),
+                end: new Vector3(right + 0.6, bottom - 0.22, z),
             }
         })
     }, [creators, entries, positions])
