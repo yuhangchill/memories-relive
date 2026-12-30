@@ -1,5 +1,6 @@
 'use client'
 
+import { ArchiveButton } from './ArchiveButton'
 import { useStore } from '@/store'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Info, X, Crosshair, Clipboard } from 'lucide-react'
@@ -36,13 +37,13 @@ export function DebugPanel() {
     return (
         <>
             {/* ⓘ Toggle Button */}
-            <button
+            <ArchiveButton kind="icon"
                 onClick={() => set({ debugOpen: !debugOpen })}
-                className="fixed bottom-6 right-6 z-50 w-10 h-10 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/25 backdrop-blur-md flex items-center justify-center text-white/50 hover:text-white transition-all duration-300"
+                className="fixed bottom-6 right-6 z-50"
                 title="Debug Info"
             >
                 {debugOpen ? <X size={16} /> : <Info size={16} />}
-            </button>
+            </ArchiveButton>
 
             {/* Panel */}
             <AnimatePresence>

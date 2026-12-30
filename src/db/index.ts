@@ -32,6 +32,14 @@ export async function ensureMemoryAssetColumns(sql: ReturnType<typeof getDb>) {
     return memoryColumnsReady
 }
 
+// Reading the archive, including a preview, never starts a cloud migration.
+let cloudColumnReady: Promise<unknown> | null = null
+export async function ensureCloudColumn(sql: ReturnType<typeof getDb>) {
+    cloudColumnReady ??= sql`ALTER TABLE memories ADD COLUMN IF NOT EXISTS cloud_thumbnail_url TEXT`
+        .catch(error => { cloudColumnReady = null; throw error })
+    await cloudColumnReady
+}
+
 // ─── 类型定义 ───
 
 export interface MemoryRow {
@@ -39,6 +47,7 @@ export interface MemoryRow {
     title: string
     description: string
     thumbnail_url: string | null
+    cloud_thumbnail_url?: string | null
     model_url: string | null
     model_full_url: string | null
     model_web_url: string | null

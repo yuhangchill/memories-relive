@@ -1,199 +1,362 @@
 'use client'
 
-import { useMemo, useRef } from 'react'
-import { useRouter } from 'next/navigation'
-import * as THREE from 'three'
-import { Canvas, useLoader, useFrame } from '@react-three/fiber'
-import { OrbitControls, Html } from '@react-three/drei'
-import { PLYLoader } from 'three-stdlib'
+import { Component, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo,
+    useRef, useState, type ReactNode, type Ref } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Vector3 } from 'three'
+import { CameraControls } from '@react-three/drei'
+import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Focus, Move, RotateCcw } from 'lucide-react'
+import { useReducedMotion } from 'framer-motion'
 import { useStore } from '@/store'
+import type { ScanProjection } from '@/lib/archive'
+import { fieldOfView, frameGarden, gardenAsset, layoutKey, openingDuration, openingFrame, planGarden, readOffsets,
+    type GardenAsset, type Offsets, type Point, type Scan } from '@/lib/garden'
+import type { GardenResult } from './garden.worker'
+import { GardenCloud } from './GardenCloud'
+import { ArchiveButton } from '@/components/dom/ArchiveButton'
+import styles from './garden.module.css'
 
-
-import '../canvas/MemoryShaderMaterial'
-
-/** Single point cloud in the garden. New uploads arrive pre-sampled; old models fall back to 10%. */
-function GardenCloud({
-    url,
-    gardenPosition,
-    memId,
-    title,
-    disableClientSampling,
-}: {
-    url: string
-    gardenPosition: [number, number, number]
-    memId: string
-    title: string
-    disableClientSampling: boolean
-}) {
-    const router = useRouter()
-    const geometry = useLoader(PLYLoader, url)
-    const materialRef = useRef<THREE.ShaderMaterial>(null)
-
-    const { processedGeometry, center } = useMemo(() => {
-        const posAttr = geometry.getAttribute('position')
-        if (!posAttr) return { processedGeometry: geometry, center: [0, 0, 0] as [number, number, number] }
-
-        const totalCount = posAttr.count
-        const stride = disableClientSampling ? 1 : 10 // Old full-size models still get 10% client sampling.
-        const sampledCount = Math.ceil(totalCount / stride)
-
-        const geo = new THREE.BufferGeometry()
-        const srcPos = posAttr.array as Float32Array
-        const newPos = new Float32Array(sampledCount * 3)
-
-        const colorAttr = geometry.getAttribute('color')
-        const srcColor = colorAttr ? (colorAttr.array as Float32Array) : null
-        const newColor = srcColor ? new Float32Array(sampledCount * 3) : null
-
-        let out = 0
-        for (let i = 0; i < totalCount; i += stride) {
-            newPos[out * 3] = srcPos[i * 3]
-            newPos[out * 3 + 1] = srcPos[i * 3 + 1]
-            newPos[out * 3 + 2] = srcPos[i * 3 + 2]
-            if (newColor && srcColor) {
-                newColor[out * 3] = srcColor[i * 3]
-                newColor[out * 3 + 1] = srcColor[i * 3 + 1]
-                newColor[out * 3 + 2] = srcColor[i * 3 + 2]
-            }
-            out++
-        }
-
-        geo.setAttribute('position', new THREE.BufferAttribute(newPos, 3))
-        if (newColor) geo.setAttribute('color', new THREE.BufferAttribute(newColor, 3))
-
-        // Trace mask (all zeros — no trace in garden)
-        const traceMask = new Float32Array(out)
-        geo.setAttribute('aTraceMask', new THREE.BufferAttribute(traceMask, 1))
-
-        // Center offset
-        geo.computeBoundingBox()
-        const box = geo.boundingBox!
-        const cx = (box.min.x + box.max.x) / 2
-        const cy = (box.min.y + box.max.y) / 2
-        const cz = (box.min.z + box.max.z) / 2
-
-        return {
-            processedGeometry: geo,
-            center: [-cx, -cy, -cz] as [number, number, number],
-        }
-    }, [geometry, disableClientSampling])
-
-    useFrame((state) => {
-        if (materialRef.current) {
-            materialRef.current.uniforms.uTime.value = state.clock.getElapsedTime()
-            materialRef.current.uniforms.uPixelRatio.value = state.gl.getPixelRatio()
-            materialRef.current.uniforms.uSize.value = 0.08
-        }
-    })
-
-    const handleClick = () => {
-        useStore.getState().set({ activeMemoryId: memId })
-        router.push(`/${encodeURIComponent(memId)}`)
-    }
-
-    return (
-        <group position={gardenPosition}>
-            <points position={center}>
-                <primitive object={processedGeometry} />
-                {/* @ts-expect-error Custom shader material is registered at runtime. */}
-                <memoryShaderMaterial
-                    ref={materialRef}
-                    transparent
-                    depthWrite={false}
-                    vertexColors
-                    opacity={1}
-                    blending={THREE.NormalBlending}
-                />
-            </points>
-
-            {/* Floating glass button */}
-            <Html
-                center
-                position={[0, 2.5, 0]}
-                zIndexRange={[50, 0]}
-            >
-                <button
-                    onClick={handleClick}
-                    style={{
-                        backdropFilter: 'blur(8px)',
-                        WebkitBackdropFilter: 'blur(8px)',
-                        background: 'rgba(255,255,255,0.05)',
-                        border: '1px solid rgba(255,255,255,0.1)',
-                        borderRadius: '20px',
-                        padding: '6px 16px',
-                        color: 'rgba(255,255,255,0.6)',
-                        fontSize: '11px',
-                        fontWeight: 500,
-                        letterSpacing: '0.04em',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                        transition: 'all 0.3s ease',
-                        userSelect: 'none',
-                    }}
-                    onMouseEnter={(e) => {
-                        e.currentTarget.style.background = 'rgba(255,255,255,0.1)'
-                        e.currentTarget.style.color = 'rgba(255,255,255,0.9)'
-                        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.2)'
-                    }}
-                    onMouseLeave={(e) => {
-                        e.currentTarget.style.background = 'rgba(255,255,255,0.05)'
-                        e.currentTarget.style.color = 'rgba(255,255,255,0.6)'
-                        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)'
-                    }}
-                >
-                    {title}
-                </button>
-            </Html>
-        </group>
-    )
+interface GardenBridge {
+    active: boolean
+    projection: Ref<ScanProjection>
+    onReady: () => void
+    onComposed?: () => void
 }
 
-/** Positions for each memory in the garden (spread out in 3D space) */
-const GARDEN_POSITIONS: [number, number, number][] = [
-    [-8, 0, 0],
-    [0, 0, 0],
-    [8, 0, 0],
-]
+interface GardenProps extends GardenBridge {
+    focus: string | null
+    onFocus: (id: string | null) => void
+    onOpen: (id: string) => void
+}
 
-function GardenContent() {
-    const { memories } = useStore((s) => s)
+interface Entry {
+    id: string
+    title: string
+    scan: Scan
+}
+
+interface StageProps extends GardenBridge {
+    assets: GardenAsset[]
+    entries: Entry[]
+    offsets: Offsets
+    selected?: Entry
+    arranging: boolean
+    playing: boolean
+    reduced: boolean
+    reset: number
+    onSelect: (id: string) => void
+    onMove: (id: string, delta: Point) => void
+}
+
+function Stage({ active, projection, onReady, onComposed, assets, entries, offsets, selected, arranging, playing,
+    reduced, reset, onSelect, onMove }: StageProps) {
+    const controls = useRef<CameraControls>(null)
+    const camera = useThree(s => s.camera)
+    const revealTime = useRef(0)
+    const formed = useRef(new Set<string>())
+    const size = useThree(s => s.size)
+    const aspect = size.width / Math.max(size.height, 1)
+    // The manifest fixes every slot before the first worker response. Arrival
+    // order only determines which scan we start near, never the next framing.
+    const { positions, overview } = useMemo(() =>
+        planGarden(assets.map(a => a.id), aspect, offsets), [assets, aspect, offsets])
+    const [firstId] = useState(entries[0].id)
+    const anchor = positions.get(firstId)
+    const subject = selected ?? (assets.length === 1 ? entries[0] : undefined)
+    const { target: [x, y, z], distance } = subject
+        ? frameGarden([{ center: positions.get(subject.id)!, extent: subject.scan.extent }], aspect)
+        : overview
+    const selection = selected?.id
+    const previous = useRef<{ selection?: string; reset: number } | null>(null)
+    const elapsed = useRef<number | null>(null)
+    const phase = useRef(0)
+    const resumeAfter = useRef(0)
+
+    // Project on demand from the camera the visitor actually left in place,
+    // including edits, orbit and zoom. Only visible Grid tiles request a point.
+    useImperativeHandle(projection, () => {
+        const point = new Vector3()
+        return (id: string) => {
+            const center = positions.get(id)
+            if (!center || (selection && selection !== id)) return null
+            point.fromArray(center).project(camera)
+            if (point.z < -1 || point.z > 1 || !Number.isFinite(point.x + point.y)) return null
+            return { x: (point.x + 1) / 2, y: (1 - point.y) / 2 }
+        }
+    }, [camera, positions, selection])
+
+    function takeControl() {
+        elapsed.current = null
+        resumeAfter.current = performance.now() + 5000
+    }
+
+    useLayoutEffect(() => {
+        const view = controls.current
+        if (!view) return
+        // Layout effects may be replayed before the first animation frame.
+        const initial = !previous.current || elapsed.current === 0
+        const keepView = arranging && !previous.current?.selection && previous.current?.reset === reset
+        previous.current = { selection, reset }
+        elapsed.current = null
+        if (keepView) return
+        view.normalizeRotations()
+        if (initial && anchor && !selection && assets.length > 1 && !reduced && !arranging) {
+            elapsed.current = 0
+            const { target: [a, b, c], distance: d } = openingFrame(overview, anchor, assets.length, 0)
+            view.setLookAt(a, b, c + d, a, b, c, false)
+        } else {
+            view.setLookAt(x, y, z + distance, x, y, z, !initial && !reduced && !arranging)
+        }
+        phase.current = 0
+        resumeAfter.current = performance.now() + 1200
+    }, [x, y, z, distance, reset, arranging, reduced, selection, anchor, overview, assets.length])
+
+    // Run before CameraControls updates the camera (-1). An input event can
+    // interrupt the shot at any frame, including while more scans arrive.
+    useFrame(({ invalidate }, dt) => {
+        const view = controls.current
+        if (!view || !active) return
+        const step = Math.min(dt, 0.05)
+        if (revealTime.current >= 0) {
+            revealTime.current += step
+            if (!playing || revealTime.current >= 0.14) {
+                revealTime.current = -1
+                onReady()
+            }
+        }
+        // Let the chrome arrive as the camera settles. The last scan must
+        // actually be visible, even if it came in long after its neighbors.
+        if (onComposed && formed.current.size === entries.length &&
+            (elapsed.current === null || elapsed.current >= openingDuration(assets.length) * 0.72)) {
+            onComposed()
+        }
+        if (!playing) return
+        invalidate()
+        if (view.currentAction) return
+        if (elapsed.current !== null && anchor) {
+            elapsed.current += step
+            const { target: [a, b, c], distance: d, done } = openingFrame(overview, anchor, assets.length, elapsed.current)
+            view.setLookAt(a, b, c + d, a, b, c, false)
+            if (done) {
+                elapsed.current = null
+                resumeAfter.current = performance.now()
+            }
+            return
+        }
+        // Ease into a bounded drift, including after manual orbit, dolly or pinch.
+        const age = (performance.now() - resumeAfter.current) / 1000
+        if (age < 0) return
+        const t = Math.min(1, age / 0.85)
+        const drift = step * t * t * (3 - 2 * t)
+        phase.current += drift
+        view.azimuthAngle += drift * 0.034 * Math.cos(phase.current * 0.15)
+        view.polarAngle += drift * 0.012 * Math.cos(phase.current * 0.23)
+    }, -2)
 
     return (
         <>
-            <OrbitControls makeDefault enableDamping dampingFactor={0.05} />
-            {memories
-                .map((mem) => ({
-                    mem,
-                    url: mem.model_garden_url || mem.model_url,
-                    hasBackendGardenSample: Boolean(mem.model_garden_url),
-                }))
-                .filter((item): item is {
-                    mem: typeof item.mem
-                    url: string
-                    hasBackendGardenSample: boolean
-                } => Boolean(item.url))
-                .map(({ mem, url, hasBackendGardenSample }, i) => (
-                    <GardenCloud
-                        key={mem.id}
-                        url={url}
-                        gardenPosition={GARDEN_POSITIONS[i] || [i * 10, 0, 0]}
-                        memId={mem.id}
-                        title={mem.title}
-                        disableClientSampling={hasBackendGardenSample}
-                    />
-                ))}
+            <CameraControls ref={controls} enabled={!arranging} minDistance={0.55}
+                azimuthRotateSpeed={0.45} polarRotateSpeed={0.45}
+                maxDistance={Math.max(32, overview.distance * 3)} smoothTime={reduced ? 0.01 : 0.45}
+                minPolarAngle={0.15} maxPolarAngle={Math.PI - 0.15}
+                onControlStart={takeControl} onControl={takeControl} />
+            {entries.map((entry, i) => (
+                <GardenCloud key={entry.id} center={positions.get(entry.id)!} scan={entry.scan} order={i}
+                    onFormed={() => formed.current.add(entry.id)}
+                    quiet={!!selected && selected.id !== entry.id} playing={playing}
+                    arranging={arranging} onSelect={() => onSelect(entry.id)}
+                    onDrag={delta => onMove(entry.id, delta)} />
+            ))}
         </>
     )
 }
 
-export default function GardenScene() {
+class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    state = { failed: false }
+    static getDerivedStateFromError() { return { failed: true } }
+    render() {
+        return this.state.failed
+            ? <p className={styles.status}>3D is unavailable on this device. Open Grid to browse the archive.</p>
+            : this.props.children
+    }
+}
+
+function useScans(assets: GardenAsset[], focus: string | null) {
+    const [attempt, setAttempt] = useState(0)
+    const [results, setResults] = useState(new Map<string, Scan | undefined>())
+    const missing = useEffectEvent(() => assets.filter(({ id }) => !results.get(id))
+        .sort((a, b) => Number(b.id === focus) - Number(a.id === focus)))
+    useEffect(() => {
+        const queue = missing()
+        if (!queue.length) return
+        let worker: Worker | undefined
+        const failed = () => {
+            setResults(old => new Map(assets.map(({ id }) => [id, old.get(id)])))
+            worker?.terminate()
+        }
+        try {
+            worker = new Worker(new URL('./garden.worker.ts', import.meta.url), { type: 'module' })
+            let remaining = queue.length
+            worker.onmessage = ({ data }: MessageEvent<GardenResult>) => {
+                setResults(old => new Map(old).set(data.id, data.scan))
+                if (--remaining === 0) worker?.terminate()
+            }
+            worker.onerror = failed
+            // Turbopack creates blob: workers with no base for relative URLs.
+            function absolute(url: string) {
+                try { return new URL(url, document.baseURI).href } catch { return url }
+            }
+            worker.postMessage(queue.map(asset => ({
+                ...asset,
+                sources: asset.sources.map(absolute),
+                highlight: asset.highlight && absolute(asset.highlight),
+            })))
+        } catch {
+            failed()
+        }
+        return () => worker?.terminate()
+    }, [assets, attempt])
+    function retry() {
+        setResults(old => new Map([...old].filter(([, scan]) => scan)))
+        setAttempt(v => v + 1)
+    }
+    return { results, retry }
+}
+
+export default function GardenScene({ active, projection, onReady, onComposed, focus, onFocus: setFocus, onOpen }: GardenProps) {
+    const memories = useStore(s => s.memories)
+    const loading = useStore(s => s.memoriesLoading)
+    const error = useStore(s => s.memoriesError)
+    const refresh = useStore(s => s.fetchMemories)
+    const assets = useMemo(() => memories.map(gardenAsset).filter(a => a !== null), [memories])
+    const { results, retry } = useScans(assets, focus)
+    const entries = useMemo(() => {
+        const titles = new Map(memories.map(m => [m.id, m.title]))
+        return assets.flatMap(({ id }) => {
+            const scan = results.get(id)
+            return scan ? [{ id, title: titles.get(id)!, scan }] : []
+        })
+    }, [assets, memories, results])
+
+    const [arranging, setArranging] = useState(false)
+    const [offsets, setOffsets] = useState(readOffsets)
+    const [unsaved, setUnsaved] = useState(false)
+    const [reset, setReset] = useState(0)
+    const reduced = !!useReducedMotion()
+    const playing = !reduced && !arranging
+    const index = entries.findIndex(entry => entry.id === focus)
+    const selected = entries[index]
+    const failed = assets.filter(asset => results.has(asset.id) && !results.get(asset.id)).length
+    const pending = assets.length - entries.length - failed
+    const count = entries.length
+    const overview = () => {
+        setFocus(null)
+        setReset(v => v + 1)
+    }
+    const step = (delta: number) => {
+        const next = index < 0 ? (delta === 1 ? 0 : count - 1) : (index + delta + count) % count
+        setFocus(entries[next].id)
+    }
+    function save(next: Offsets) {
+        setOffsets(next)
+        try {
+            localStorage.setItem(layoutKey, JSON.stringify(next))
+            setUnsaved(false)
+        } catch {
+            setUnsaved(true)
+        }
+    }
+    function move(id: string, delta: Point) {
+        const value = Object.hasOwn(offsets, id) ? offsets[id] : [0, 0, 0]
+        save({ ...offsets, [id]: delta.map((v, i) => v + value[i]) as Point })
+    }
+
+    const waitingForFocus = focus && !results.has(focus) && assets.some(a => a.id === focus)
+    useEffect(() => {
+        if (!count && !loading && !pending && (memories.length || error)) {
+            onReady()
+            onComposed?.()
+        }
+    }, [count, loading, pending, memories.length, error, onReady, onComposed])
+    if (!count || waitingForFocus) {
+        return <div className={styles.status} role="status">
+            {loading || pending > 0 ? 'Loading point clouds…' : error || failed
+                ? <>Could not load the garden. <ArchiveButton kind="primary" onClick={() => error ? refresh() : retry()}>Retry</ArchiveButton></>
+                : 'No public scans yet. Add a memory in Grid.'}
+        </div>
+    }
+
     return (
-        <Canvas
-            camera={{ position: [0, 5, 25], fov: 50, near: 0.1, far: 1000 }}
-            style={{ background: '#0a0a0a' }}
-            dpr={[1, 2]}
-        >
-            <GardenContent />
-        </Canvas>
+        <div className={styles.garden} data-arranging={arranging}
+            onKeyDown={event => {
+                if (event.key === 'Escape') {
+                    setArranging(false)
+                    overview()
+                }
+                if (arranging || event.target instanceof HTMLSelectElement) return
+                if (event.key === 'ArrowLeft') step(-1)
+                if (event.key === 'ArrowRight') step(1)
+            }}>
+            <div className={styles.stage} tabIndex={0} role="group"
+                aria-label="Memory garden. Drag to orbit, scroll to zoom, or press the arrow keys to explore.">
+                <CanvasBoundary>
+                    <Canvas flat camera={{ fov: fieldOfView, near: 0.04, far: 600, position: [0, 0, 9] }}
+                        gl={{ antialias: false, alpha: false }} dpr={[1, 2]} frameloop="demand"
+                        onCreated={({ raycaster }) => { raycaster.params.Points.threshold = 0.085 }}
+                        fallback={<p className={styles.status}>WebGL is unavailable. Open Grid to browse the archive.</p>}>
+                        <color attach="background" args={['#080808']} />
+                        <Stage active={active} projection={projection} onReady={onReady}
+                            onComposed={pending ? undefined : onComposed}
+                            assets={assets} entries={entries} selected={selected} offsets={offsets} arranging={arranging}
+                            reduced={reduced} playing={playing} reset={reset} onSelect={setFocus} onMove={move} />
+                    </Canvas>
+                </CanvasBoundary>
+            </div>
+
+            <div className={styles.toolbar} inert={!!onComposed}>
+                <span className={styles.hint} role="status">
+                    {arranging ? (unsaved ? 'Layout only saved for this session' : 'Drag a memory to move it · Saved on this device')
+                        : pending > 0 ? 'Loading ' + count + ' / ' + assets.length
+                        : failed ? <ArchiveButton onClick={retry}>Retry {failed} missing {failed === 1 ? 'scan' : 'scans'}</ArchiveButton>
+                        : <><span className={styles.desktop}>Drag to orbit · Scroll to zoom</span>
+                            <span className={styles.touch}>Drag to orbit · Pinch to zoom</span></>}
+                </span>
+            </div>
+            <div className={styles.caption} inert={!!onComposed}>
+                <div className={styles.actions}>
+                    {arranging
+                        ? <ArchiveButton kind="icon" onClick={() => { save({}); overview() }}
+                            title="Reset layout" aria-label="Reset layout"><RotateCcw /></ArchiveButton>
+                        : <ArchiveButton kind="icon" title="Fit all memories"
+                            aria-label="Fit all memories" onClick={overview}><Focus /></ArchiveButton>}
+                    <ArchiveButton className={styles.arrange} kind={arranging ? 'primary' : 'secondary'}
+                        disabled={pending > 0 && !arranging} aria-pressed={arranging}
+                        aria-label={arranging ? 'Done' : 'Arrange'} title={arranging ? 'Done' : 'Arrange'}
+                        onClick={() => {
+                            setFocus(null)
+                            setArranging(!arranging)
+                        }}>
+                        {arranging ? <Check /> : <Move />}
+                        <span>{arranging ? 'Done' : 'Arrange'}</span>
+                    </ArchiveButton>
+                </div>
+                {!arranging && <div className={styles.index}>
+                    <ArchiveButton kind="bare" onClick={() => step(-1)} aria-label="Previous memory"><ChevronLeft /></ArchiveButton>
+                    <label className={styles.picker}>
+                        <span className={styles.number}>{selected ? String(index + 1).padStart(2, '0') + ' / ' : ''}{String(count).padStart(2, '0')}</span>
+                        <select aria-label="Choose a memory" value={selected?.id ?? ''}
+                            onChange={e => setFocus(e.target.value || null)}>
+                            <option value="">All memories</option>
+                            {entries.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}
+                        </select>
+                    </label>
+                    <ArchiveButton kind="bare" onClick={() => step(1)} aria-label="Next memory"><ChevronRight /></ArchiveButton>
+                </div>}
+                {!arranging && selected && <ArchiveButton className={styles.open} kind="primary"
+                    aria-label={'Open ' + selected.title} title={'Open ' + selected.title} onClick={() => onOpen(selected.id)}>
+                    <span>Open</span><ArrowUpRight />
+                </ArchiveButton>}
+            </div>
+        </div>
     )
 }

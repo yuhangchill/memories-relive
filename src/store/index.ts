@@ -6,6 +6,7 @@ export interface PendingMemory {
     title: string
     description: string
     thumbnail_url: string | null
+    cloud_thumbnail_url?: string | null
     model_url: string | null
     model_full_url: string | null
     model_web_url: string | null
@@ -23,6 +24,7 @@ interface AppState {
     // 从 API 加载的 memories 数据
     memories: MemoryWithTraces[]
     memoriesLoading: boolean
+    memoriesError: boolean
 
     // Generation state
     generating: boolean
@@ -79,6 +81,7 @@ export const useStore = create<AppState>((set, get) => ({
 
     memories: [],
     memoriesLoading: false,
+    memoriesError: false,
 
     generating: false,
     generatingProgress: '',
@@ -114,7 +117,8 @@ export const useStore = create<AppState>((set, get) => ({
 
     // 从 API 获取所有 memories
     fetchMemories: async () => {
-        set({ memoriesLoading: true })
+        if (get().memoriesLoading) return
+        set({ memoriesLoading: true, memoriesError: false })
         try {
             const res = await fetch('/api/memories')
             if (!res.ok) throw new Error(`API 错误: ${res.status}`)
@@ -122,7 +126,7 @@ export const useStore = create<AppState>((set, get) => ({
             set({ memories: data, memoriesLoading: false })
         } catch (err) {
             console.error('fetchMemories 失败:', err)
-            set({ memoriesLoading: false })
+            set({ memoriesLoading: false, memoriesError: true })
         }
     },
 
@@ -197,6 +201,7 @@ export const useStore = create<AppState>((set, get) => ({
             title: overrides.title,
             description: pending.description,
             thumbnail_url: pending.thumbnail_url,
+            cloud_thumbnail_url: pending.cloud_thumbnail_url ?? null,
             model_url: pending.model_url,
             model_full_url: pending.model_full_url,
             model_web_url: pending.model_web_url,

@@ -1,0 +1,121 @@
+/* The same stationary controls float over the archive and detail views. */
+.button {
+    --size: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: none;
+    min-width: var(--size);
+    height: var(--size);
+    padding-inline: 16px;
+    border-radius: 999px;
+    background-color: #171717c9;
+    color: #c9c9c9;
+    border: 1px solid #ffffff1a;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    font: 500 14px/20px var(--font-space-grotesk), sans-serif;
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+    user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 160ms, color 160ms, border-color 160ms, opacity 160ms;
+}
+
+.button svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.75;
+    flex: none;
+}
+
+.button[data-kind=icon], .button[data-kind=bare] { width: var(--size); padding: 0; }
+
+.button[data-kind=primary], .button[data-kind=bare] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: transparent;
+}
+
+.button[data-kind=primary] { color: #0a0a0a; background-color: var(--archive-ink); }
+.button[data-kind=bare] { background-color: transparent; }
+.button:disabled { cursor: not-allowed; opacity: .48; }
+
+.button:focus-visible, .drop:focus-visible {
+    outline: 2px solid var(--archive-ink);
+    outline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .button:enabled:hover { background-color: #2a2a2ad9; color: white; border-color: #ffffff2b; }
+    .button[data-kind=primary]:enabled:hover { background-color: white; color: #0a0a0a; }
+    .button[data-kind=bare]:enabled:hover { background-color: #ffffff0d; border-color: transparent; }
+}
+
+.button:enabled:active { background-color: #373737; color: white; transition-duration: 60ms; }
+.button[data-kind=primary]:enabled:active { background-color: #cecece; color: #0a0a0a; }
+
+@media (pointer: coarse) {
+    .button { --size: 44px; }
+}
+
+.save {
+    --inset: clamp(14px, 3vw, 32px);
+    position: absolute;
+    right: var(--inset);
+    bottom: max(var(--inset), calc(env(safe-area-inset-bottom) + 12px));
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 12px;
+    font-family: var(--font-space-grotesk), sans-serif;
+}
+
+.popover {
+    width: min(320px, calc(100vw - 2 * var(--inset)));
+    max-height: calc(100dvh - 130px);
+    overflow-y: auto;
+    padding: 20px;
+    border-radius: 18px;
+    border: 1px solid #ffffff1a;
+    background: #171717;
+    box-shadow: 0 12px 40px #0008;
+    transform-origin: bottom right;
+}
+
+.popover .button { margin: -10px -10px -10px 0; }
+
+.drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 24px 12px;
+    color: #bdbdbd;
+    border: 1px dashed #ffffff36;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background-color 180ms, border-color 180ms, color 180ms;
+}
+
+.drop > * { pointer-events: none; }
+.drop:hover, .drop[data-drag=true] {
+    border-color: var(--archive-ink);
+    color: var(--archive-ink);
+    background: color-mix(in srgb, var(--archive-ink) 6%, transparent);
+}
+
+@media (max-width: 640px) {
+    .button { padding-inline: 15px; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .button, .button:enabled:hover, .button:enabled:active, .drop {
+        transition: none;
+    }
+}

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { ensureMemoryAssetColumns, getDb, type MemoryWithTraces, type TraceRow } from '@/db'
+import { validCloudUrl } from '@/lib/memoryImages'
+import { ensureCloudColumn, ensureMemoryAssetColumns, getDb, type MemoryWithTraces, type TraceRow } from '@/db'
 
 /**
  * GET /api/memories
@@ -17,6 +18,7 @@ export async function GET() {
                 title,
                 description,
                 thumbnail_url,
+                to_jsonb(memories)->>'cloud_thumbnail_url' AS cloud_thumbnail_url,
                 model_url,
                 model_full_url,
                 model_web_url,
@@ -62,6 +64,7 @@ export async function GET() {
             title: row.title as string,
             description: row.description as string,
             thumbnail_url: row.thumbnail_url as string | null,
+            cloud_thumbnail_url: row.cloud_thumbnail_url as string | null,
             model_url: row.model_url as string | null,
             model_full_url: row.model_full_url as string | null,
             model_web_url: row.model_web_url as string | null,
@@ -98,6 +101,7 @@ export async function POST(request: Request) {
             title,
             description,
             thumbnail_url,
+            cloud_thumbnail_url,
             model_url,
             model_full_url,
             model_web_url,
@@ -118,12 +122,14 @@ export async function POST(request: Request) {
 
         const sql = getDb()
         await ensureMemoryAssetColumns(sql)
+        await ensureCloudColumn(sql)
         await sql`
             INSERT INTO memories (
                 id,
                 title,
                 description,
                 thumbnail_url,
+                cloud_thumbnail_url,
                 model_url,
                 model_full_url,
                 model_web_url,
@@ -139,6 +145,7 @@ export async function POST(request: Request) {
                 ${title},
                 ${description || ''},
                 ${thumbnail_url || null},
+                ${validCloudUrl(cloud_thumbnail_url) ? cloud_thumbnail_url : null},
                 ${model_url || model_web_url || null},
                 ${model_full_url || null},
                 ${model_web_url || model_url || null},

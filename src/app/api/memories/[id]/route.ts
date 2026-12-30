@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { ensureMemoryAssetColumns, getDb } from '@/db'
+import { ensureCloudColumn, ensureMemoryAssetColumns, getDb } from '@/db'
 
 /**
  * GET /api/memories/:id
@@ -20,6 +20,7 @@ export async function GET(
                 title,
                 description,
                 thumbnail_url,
+                to_jsonb(memories)->>'cloud_thumbnail_url' AS cloud_thumbnail_url,
                 model_url,
                 model_full_url,
                 model_web_url,
@@ -114,6 +115,10 @@ export async function PATCH(
             return NextResponse.json({ error: '没有需要更新的字段' }, { status: 400 })
         }
 
+        if (values.model_url !== undefined || values.model_full_url !== undefined || values.model_web_url !== undefined) {
+            await ensureCloudColumn(sql)
+        }
+
         // 使用 tagged template 分别更新每个字段
         // （Neon 的 tagged template 不支持动态列名，所以逐字段更新）
         if (values.title !== undefined) {
@@ -126,13 +131,13 @@ export async function PATCH(
             await sql`UPDATE memories SET thumbnail_url = ${values.thumbnail_url as string}, updated_at = now() WHERE id = ${id}`
         }
         if (values.model_url !== undefined) {
-            await sql`UPDATE memories SET model_url = ${values.model_url as string}, updated_at = now() WHERE id = ${id}`
+            await sql`UPDATE memories SET cloud_thumbnail_url = null, model_url = ${values.model_url as string}, updated_at = now() WHERE id = ${id}`
         }
         if (values.model_full_url !== undefined) {
-            await sql`UPDATE memories SET model_full_url = ${values.model_full_url as string}, updated_at = now() WHERE id = ${id}`
+            await sql`UPDATE memories SET cloud_thumbnail_url = null, model_full_url = ${values.model_full_url as string}, updated_at = now() WHERE id = ${id}`
         }
         if (values.model_web_url !== undefined) {
-            await sql`UPDATE memories SET model_web_url = ${values.model_web_url as string}, updated_at = now() WHERE id = ${id}`
+            await sql`UPDATE memories SET cloud_thumbnail_url = null, model_web_url = ${values.model_web_url as string}, updated_at = now() WHERE id = ${id}`
         }
         if (values.model_garden_url !== undefined) {
             await sql`UPDATE memories SET model_garden_url = ${values.model_garden_url as string}, updated_at = now() WHERE id = ${id}`
